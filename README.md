@@ -1,4 +1,8 @@
-# exteraGram Plugin Scanner (PlugScope)
+<p align="center"><img src="docs/icon.svg" width="128" height="128" alt="PlugScope icon"></p>
+
+<h1 align="center">exteraGram Plugin Scanner (PlugScope)</h1>
+
+<p align="center">Run exteraGram plugins in a real VM on your phone and see what they actually do.</p>
 
 [Русская версия](README.ru.md)
 

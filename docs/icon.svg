@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<!-- scanning corners -->
+<g stroke="#B82F47" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" fill="none">
+<path d="M91 141 V111 Q91 91 111 91 H141"/><path d="M371 91 H401 Q421 91 421 111 V141"/>
+<path d="M91 371 V401 Q91 421 111 421 H141"/><path d="M371 421 H401 Q421 421 421 401 V371"/>
+</g>
+<!-- segmented scan ring -->
+<g fill="none" stroke-width="17" stroke-linecap="round">
+<path d="M127 250 A129 129 0 0 1 294 126" stroke="#F66B7C"/>
+<path d="M313 134 A129 129 0 0 1 378 218" stroke="#FFA9B8"/>
+<path d="M382 263 A129 129 0 0 1 283 380" stroke="#EC445E"/>
+<path d="M263 383 A129 129 0 0 1 144 320" stroke="#F8A0B1"/>
+</g>
+<!-- plugin jigsaw with upper tab, two side slots and bottom tab -->
+<path d="M225 193 L225 182 C225 163 239 150 256 150 C273 150 287 163 287 182 L287 193 L315 193 Q330 193 330 209 L330 231 C314 230 304 239 304 253 C304 267 315 277 330 275 L330 303 Q330 319 315 319 L287 319 L287 329 C287 347 274 360 256 360 C238 360 225 347 225 329 L225 319 L196 319 Q181 319 181 304 L181 276 C197 278 208 267 208 253 C208 239 197 229 181 231 L181 209 Q181 193 196 193 Z" fill="#E94560"/>
+</svg>

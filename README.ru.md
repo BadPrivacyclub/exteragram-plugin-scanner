@@ -1,4 +1,8 @@
-# exteraGram Plugin Scanner (PlugScope)
+<p align="center"><img src="docs/icon.svg" width="128" height="128" alt="Иконка PlugScope"></p>
+
+<h1 align="center">exteraGram Plugin Scanner (PlugScope)</h1>
+
+<p align="center">Запускает плагины exteraGram в настоящей VM на телефоне и показывает, что они делают на самом деле.</p>
 
 [English version](README.md)
 
