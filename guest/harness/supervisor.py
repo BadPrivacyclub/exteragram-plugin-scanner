@@ -763,7 +763,12 @@ def collect_dex(events, facts):
 DOMAIN_RE = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}", re.I)
 
 
+def stage(config, name):
+    emit(f"PLUGSCOPE-STAGE {config['nonce']} {name}")
+
+
 def analyse(index, entry, config, sink, rule_set, other_ids):
+    stage(config, "static")
     info = prepare_plugin(index, entry)
     report = {k: info.get(k) for k in ("id", "kind", "file_name", "sha256", "size", "source")}
     report["meta"] = {k: str(v)[:300] for k, v in (info.get("meta") or {}).items()}
@@ -782,6 +787,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
     events, network, runs, all_records, artifacts = [], [], [], [], []
     sink.set_cache((config.get("network") or {}).get("cache") or {})
     for pass_no in range(1, passes + 1):
+        stage(config, f"pass{pass_no}")
         sink.reset(honey, known_names, module_names, source_paths)
         run = run_sandbox(info, honey, config, pass_no)
         time.sleep(0.4)
@@ -796,6 +802,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
     dex_reports, dex_events = collect_dex(events, facts)
     report["dex"] = dex_reports
     events += dex_events
+    stage(config, "binaries")
     sink.reset(honey, known_names, module_names, source_paths)
     bin_reports, bin_events = binscan.analyse_artifacts(artifacts, WORK, use_die=config.get("die", True),
                                                         used_classes=used_classes(events), demote=demote_app,
@@ -812,6 +819,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
         all_records += records
     report["fetch_requests"] = fetch_requests(all_records, sink)
     tag_own_paths(events, info["id"])
+    stage(config, "rules")
     findings = rules.Evaluator(rule_set, facts, events).run()
     label, score = rules.verdict(findings)
     first = runs[0]

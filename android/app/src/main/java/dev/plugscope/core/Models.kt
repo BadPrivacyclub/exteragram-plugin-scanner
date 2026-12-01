@@ -78,6 +78,36 @@ data class RecoveredCode(val sha: String, val size: Int, val filename: String?, 
 
 data class Detection(val type: String, val name: String, val text: String)
 
+data class ApkidMatch(val rule: String, val description: String, val tags: List<String>)
+
+data class DexBehaviour(val id: String, val methods: List<String>, val evidence: List<String>)
+
+data class DecryptedString(val method: String, val decryptor: String, val value: String, val input: String)
+
+data class DecompiledClass(val name: String, val source: String?, val error: String?)
+
+data class UsedClass(val name: String, val categories: List<String>, val evidence: List<String>)
+
+data class DecryptedRegion(val stage: String, val bytes: Int, val regions: Int)
+
+data class JniCall(val stage: String, val fn: String, val a: String?, val b: String?, val c: String?)
+
+/** What the native runner saw while loading a library in the VM. */
+data class NativeRun(
+    val loaded: Boolean,
+    val loadError: String?,
+    val stubs: List<String>,
+    val jniCalls: List<JniCall>,
+    val registered: List<String>,
+    val createdStrings: List<String>,
+    val classes: List<String>,
+    val decrypted: List<DecryptedRegion>,
+    val anonymousCode: Int,
+    val crashes: List<String>,
+    val syscalls: List<String>,
+    val skipped: String?,
+)
+
 data class BinaryInfo(
     val label: String,
     val origin: String,
@@ -97,7 +127,22 @@ data class BinaryInfo(
     val obfuscationRatio: Double?,
     val encodedStrings: Int?,
     val members: List<String>,
+    val id: String = "",
+    val parent: String? = null,
+    val apkid: List<ApkidMatch> = emptyList(),
+    val apkidError: String? = null,
+    val native: NativeRun? = null,
+    val behaviours: List<DexBehaviour> = emptyList(),
+    val decryptedStrings: List<DecryptedString> = emptyList(),
+    val decompiled: List<DecompiledClass> = emptyList(),
+    val usedByPlugin: List<UsedClass> = emptyList(),
+    val apiCategories: Map<String, Int> = emptyMap(),
+    val dexEngineError: String? = null,
 )
+
+/** One node of the artifact tree: the plugin, decoded or downloaded code, and every binary derived from them. */
+data class ProvNode(val id: String, val parent: String?, val kind: String, val label: String, val how: String,
+                    val size: Long, val flags: List<String>)
 
 data class NetworkEntry(
     val host: String,
@@ -113,6 +158,7 @@ data class NetworkEntry(
     val site: String?,
     val replayed: Boolean = false,
     val response: String? = null,
+    val stage: String? = null,
 )
 
 data class DexInfo(
@@ -154,6 +200,8 @@ data class PluginReport(
     val json: JSONObject,
     val recoveredCode: List<RecoveredCode> = emptyList(),
     val binaries: List<BinaryInfo> = emptyList(),
+    val provenance: List<ProvNode> = emptyList(),
+    val passes: Int = 1,
 ) {
     val displayName: String get() = meta["name"]?.takeIf { it.isNotBlank() } ?: id ?: fileName
 }
@@ -228,6 +276,35 @@ data class ScanReport(
                         it.optStringOrNull("site"), it.optBoolean("remote"), it.optString("source"))
                 },
                 binaries = o.optJSONArray("binaries").objects().map(::parseBinary),
+                provenance = o.optJSONArray("provenance").objects().map {
+                    ProvNode(it.optString("id"), it.optStringOrNull("parent"), it.optString("kind"), it.optString("label"),
+                        it.optString("how"), it.optLong("size"), it.optJSONArray("flags").strings())
+                },
+                passes = sandbox.optInt("passes", 1),
+            )
+        }
+
+        private fun parseNative(o: JSONObject?): NativeRun? {
+            if (o == null) return null
+            return NativeRun(
+                loaded = o.optBoolean("loaded"),
+                loadError = o.optStringOrNull("load_error"),
+                stubs = o.optJSONArray("stubs").strings(),
+                jniCalls = o.optJSONArray("jni_calls").objects().map {
+                    JniCall(it.optString("stage"), it.optString("fn"), it.optStringOrNull("a"), it.optStringOrNull("b"), it.optStringOrNull("c"))
+                },
+                registered = o.optJSONArray("registered_natives").objects().map {
+                    "${it.optString("class")}.${it.optString("name")}${it.optString("sig")} @0x${it.optLong("offset").toString(16)}"
+                },
+                createdStrings = o.optJSONArray("created_strings").strings(),
+                classes = o.optJSONArray("classes").strings(),
+                decrypted = o.optJSONArray("decrypted").objects().map {
+                    DecryptedRegion(it.optString("stage"), it.optInt("bytes"), it.optJSONArray("regions")?.length() ?: 0)
+                },
+                anonymousCode = o.optJSONArray("anonymous_code")?.length() ?: 0,
+                crashes = o.optJSONArray("crashes").objects().map { "${it.optString("stage")}: signal ${it.optInt("signal")}" },
+                syscalls = o.optJSONArray("syscalls").objects().map { "${it.optString("syscall")}(${it.optString("args")}" },
+                skipped = o.optStringOrNull("skipped") ?: o.optStringOrNull("error"),
             )
         }
 
@@ -251,6 +328,27 @@ data class ScanReport(
                 obfuscationRatio = dex?.optDouble("obfuscated_names_ratio"),
                 encodedStrings = dex?.optInt("encoded_strings"),
                 members = o.optJSONArray("members").strings(),
+                id = o.optString("id"),
+                parent = o.optStringOrNull("parent"),
+                apkid = o.optJSONArray("apkid").objects().map {
+                    ApkidMatch(it.optString("rule"), it.optString("description"), it.optJSONArray("tags").strings())
+                }.filter { "file_type" !in it.tags },
+                apkidError = o.optStringOrNull("apkid_error"),
+                native = parseNative(o.optJSONObject("native")),
+                behaviours = dex?.optJSONArray("behaviours").objects().map {
+                    DexBehaviour(it.optString("id"), it.optJSONArray("methods").strings(), it.optJSONArray("evidence").strings())
+                },
+                decryptedStrings = dex?.optJSONArray("decrypted_strings").objects().map {
+                    DecryptedString(it.optString("method"), it.optString("decryptor"), it.optString("value"), it.optString("input"))
+                },
+                decompiled = dex?.optJSONArray("decompiled").objects().map {
+                    DecompiledClass(it.optString("class"), it.optStringOrNull("source"), it.optStringOrNull("error"))
+                },
+                usedByPlugin = dex?.optJSONArray("used_by_plugin").objects().map {
+                    UsedClass(it.optString("class"), it.optJSONArray("categories").strings(), it.optJSONArray("evidence").strings())
+                },
+                apiCategories = dex?.optJSONObject("api_categories")?.let { c -> c.keys().asSequence().associateWith { c.optInt(it) } } ?: emptyMap(),
+                dexEngineError = dex?.optStringOrNull("engine_error"),
             )
         }
 
@@ -292,6 +390,7 @@ data class ScanReport(
             site = o.optStringOrNull("site"),
             replayed = o.optBoolean("replayed"),
             response = o.optStringOrNull("response"),
+            stage = o.optStringOrNull("stage"),
         )
 
         private fun parseDex(o: JSONObject) = DexInfo(

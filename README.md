@@ -25,6 +25,19 @@ Virtualization Framework permissions.
 - **Binaries**: DEX files and native libraries are collected from the package, from embedded blobs, from disk writes and
   from memory at `dlopen` time (memfd), then analysed with [Detect It Easy](https://github.com/horsicq/DIE-engine)
   inside the VM, an ELF parser (imports, JNI exports, encrypted sections) and DEX heuristics.
+- **DEX analysis** with [androguard](https://github.com/androguard/androguard): API use per method, behaviours in the spirit of
+  [Quark-engine](https://github.com/quark-engine/quark-engine) (for example "reads MessagesStorage and opens a connection"),
+  hidden strings recovered by running the DEX's own static decryptors in a small Dalvik interpreter, and decompiled
+  classes with the decrypted values added as comments. The classes the Python side of the plugin calls are linked to
+  what they do inside the DEX.
+- **Native libraries run in the VM**: `plugscope-native` loads arm64 libraries through the phone's bionic linker under a
+  fake `JavaVM`/`JNIEnv`, logs JNI calls and `RegisterNatives`, stubs missing dependencies, and dumps memory after the
+  constructors and `JNI_OnLoad`. Bytes that differ from the file outside relocation targets reveal code decrypted at
+  load time; the recovered image is analysed again.
+- **Packers and protectors**: Detect It Easy plus the [APKiD](https://github.com/rednaga/APKiD) rules on a yara build with
+  the dex module.
+- **Artifact tree**: every binary and code stage records where it came from (embedded, archive member, downloaded,
+  written to disk, unpacked from memory), and the report shows it as a tree.
 - **Optional network replay**: the VM never goes online. GET requests the plugins made are fetched by the phone and
   served to them in the next round, so downloaded stages, DEX and native libraries reach the analysis.
 - **Anti-VM hardening**: the plugin sees Python 3.11 under a Chaquopy path, an Android file system view, a plausible
@@ -48,11 +61,14 @@ The guest image is built on the host and bundled into the APK.
 # 1. Detect It Easy with its Termux libraries (the app adds the phone's own bionic runtime at scan time)
 python3 guest/build_die.py
 
-# 2. Guest kernel and initramfs (Alpine 3.19 aarch64, Python 3.11, harness, Java API index)
+# 2. yara with the dex module, the native runner (Android NDK) and the APKiD rules
+python3 guest/build_native.py
+
+# 3. Guest kernel and initramfs (Alpine 3.19 aarch64, Python 3.11, harness, Java API index)
 #    The Java API index is generated from android.jar and an exteraGram source checkout
 python3 guest/build_guest.py --exteragram ../exteraGram-main
 
-# 3. The app
+# 4. The app
 cd android && ./gradlew assembleRelease
 ```
 
@@ -74,6 +90,15 @@ is handy when working on the harness. `tools/selftest/antivm_probe.plugin` repor
 | `guest/javaindex.py` | Java API index from android.jar and exteraGram sources |
 | `guest/harness/` | In-VM supervisor, sandbox, Java/SDK emulation, sinkhole, binary analysis, rules |
 | `tools/` | PC runner and the anti-VM self-test plugin |
+
+`tools/selftest/dex/make_probe.py` and `tools/selftest/native/build_selftest.py` build harmless samples with hidden
+strings, a self-decrypting section and a stubbed dependency to check the analyzers.
+
+## Third-party components
+
+The guest image bundled in the APK contains Alpine Linux packages, Detect It Easy (MIT), yara (BSD-3-Clause), androguard
+(Apache-2.0), networkx (BSD-3-Clause) and the APKiD rules (GPL-3.0 or commercial license, see `opt/apkid` in the image).
+The app uses the Roboto Flex and JetBrains Mono fonts (SIL Open Font License 1.1).
 
 ## Safety notes
 

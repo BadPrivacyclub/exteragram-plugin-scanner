@@ -17,6 +17,7 @@ class JobBuilder(private val nonce: String) {
     var stepTimeoutSec = 4
     var passes = 2
     var die = true
+    var native = true
     var timezone = "UTC"
     var networkCache: Map<String, JSONObject>? = null
 
@@ -45,6 +46,7 @@ class JobBuilder(private val nonce: String) {
                 .put("epoch", System.currentTimeMillis() / 1000.0)
                 .put("passes", passes)
                 .put("die", die)
+                .put("native", native)
                 .put("timezone", timezone)
                 .put("network", network)
                 .put("plugins", plugins)

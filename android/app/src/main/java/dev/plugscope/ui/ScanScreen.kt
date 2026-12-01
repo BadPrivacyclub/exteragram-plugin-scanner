@@ -39,13 +39,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -308,11 +313,11 @@ private fun PluginRow(plugin: PluginCandidate, selected: Boolean, last: PluginRe
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val installed = plugin.installed
                     when {
-                        installed == null -> Pill(stringResource(R.string.badge_not_installed), MaterialTheme.colorScheme.outline)
+                        installed == null -> ToneChip(stringResource(R.string.badge_not_installed), severityTones(dev.plugscope.core.Severity.INFO, isDark))
                         installed.version != null && plugin.version != null && installed.version != plugin.version ->
-                            Pill(stringResource(R.string.badge_installed_version, installed.version), MaterialTheme.colorScheme.tertiary)
-                        installed.enabled -> Pill(stringResource(R.string.badge_enabled), MaterialTheme.colorScheme.primary)
-                        else -> Pill(stringResource(R.string.badge_disabled), MaterialTheme.colorScheme.outline)
+                            ToneChip(stringResource(R.string.badge_installed_version, installed.version), verdictTones(dev.plugscope.core.Verdict.CAUTION, isDark))
+                        installed.enabled -> ToneChip(stringResource(R.string.badge_enabled), verdictTones(dev.plugscope.core.Verdict.CLEAN, isDark))
+                        else -> ToneChip(stringResource(R.string.badge_disabled), severityTones(dev.plugscope.core.Severity.INFO, isDark))
                     }
                     if (last != null) VerdictPill(last.verdict, last.score)
                 }
@@ -325,19 +330,62 @@ private fun PluginRow(plugin: PluginCandidate, selected: Boolean, last: PluginRe
 }
 
 @Composable
+private fun stageLabel(stage: String): String = when {
+    stage == "static" -> stringResource(R.string.stage_static)
+    stage.startsWith("pass") -> stringResource(R.string.stage_pass, stage.removePrefix("pass"))
+    stage == "binaries" -> stringResource(R.string.stage_binaries)
+    stage == "rules" -> stringResource(R.string.stage_rules)
+    else -> stage
+}
+
+/** Segmented progress through the analysis stages of the current plugin. */
+@Composable
+private fun StageStepper(stages: List<String>, current: String?) {
+    val index = stages.indexOf(current)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        stages.forEachIndexed { i, _ ->
+            val color = when {
+                i < index -> MaterialTheme.colorScheme.primary
+                i == index -> MaterialTheme.colorScheme.tertiary
+                else -> MaterialTheme.colorScheme.surfaceContainerHighest
+            }
+            Box(Modifier.weight(1f).height(6.dp).clip(MaterialTheme.shapes.extraSmall).background(color))
+        }
+    }
+}
+
+@Composable
 private fun ScanBar(vm: MainViewModel, ui: MainViewModel.UiState, scan: MainViewModel.ScanState, ready: Boolean, onScanned: () -> Unit) {
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (scan.running) {
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(scan.startedAt) {
+                    while (true) {
+                        now = System.currentTimeMillis()
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
+                val elapsed = ((now - scan.startedAt) / 1000).coerceAtLeast(0)
                 val status = scan.status?.resolve().orEmpty()
-                Text(
-                    if (scan.index > 0) stringResource(R.string.progress_plugin, status, scan.index, scan.total, scan.current) else status,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (scan.index > 0) stringResource(R.string.progress_plugin, status, scan.index, scan.total, scan.current) else status,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("%d:%02d".format(elapsed / 60, elapsed % 60), style = MaterialTheme.typography.labelLarge, fontFamily = CodeFont,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (scan.total > 0 && scan.index > 0) {
-                    LinearProgressIndicator(progress = { scan.index / scan.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(progress = { (scan.index - 1) / scan.total.toFloat() }, modifier = Modifier.fillMaxWidth())
+                    val stages = listOf("static") + (1..ui.settings.passes).map { "pass$it" } + listOf("binaries", "rules")
+                    StageStepper(stages, scan.stage)
+                    scan.stage?.let {
+                        Text(stageLabel(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 } else {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }

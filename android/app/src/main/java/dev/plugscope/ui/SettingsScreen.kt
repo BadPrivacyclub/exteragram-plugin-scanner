@@ -64,6 +64,33 @@ fun SettingsScreen(vm: MainViewModel, ui: MainViewModel.UiState, onHistoryCleare
                 }
             }
 
+            item { SectionTitle(stringResource(R.string.settings_appearance)) }
+            item {
+                InfoCard {
+                    Text(stringResource(R.string.setting_colors), style = MaterialTheme.typography.bodyMedium)
+                    listOf("dynamic" to R.string.colors_dynamic, "brand" to R.string.colors_brand).forEach { (value, label) ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(selected = settings.colorStyle == value, role = Role.RadioButton) {
+                                vm.updateSettings(settings.copy(colorStyle = value))
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = settings.colorStyle == value, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                    Text(stringResource(R.string.setting_dark), style = MaterialTheme.typography.bodyMedium)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val modes = listOf("system" to R.string.dark_system, "light" to R.string.dark_light, "dark" to R.string.dark_dark)
+                        modes.forEachIndexed { i, (value, label) ->
+                            SegmentedButton(selected = settings.darkMode == value, onClick = { vm.updateSettings(settings.copy(darkMode = value)) },
+                                shape = SegmentedButtonDefaults.itemShape(i, modes.size)) { Text(stringResource(label)) }
+                        }
+                    }
+                }
+            }
+
             item { SectionTitle(stringResource(R.string.settings_vm)) }
             item {
                 InfoCard {
@@ -96,6 +123,9 @@ fun SettingsScreen(vm: MainViewModel, ui: MainViewModel.UiState, onHistoryCleare
                 InfoCard {
                     SwitchRow(stringResource(R.string.setting_die), stringResource(R.string.setting_die_hint), settings.detectItEasy) {
                         vm.updateSettings(settings.copy(detectItEasy = it))
+                    }
+                    SwitchRow(stringResource(R.string.setting_native), stringResource(R.string.setting_native_hint), settings.nativeRun) {
+                        vm.updateSettings(settings.copy(nativeRun = it))
                     }
                     SwitchRow(stringResource(R.string.setting_custom_rules),
                         stringResource(if (vm.store.hasCustomRules()) R.string.rules_status_custom else R.string.rules_status_default),

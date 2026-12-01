@@ -26,6 +26,19 @@ Framework.
 - **Бинарники**: DEX и нативные библиотеки собираются из пакета, встроенных блоков, записей на диск и из памяти в момент
   `dlopen` (memfd). Анализ: [Detect It Easy](https://github.com/horsicq/DIE-engine) внутри VM, разбор ELF (импорты,
   JNI, зашифрованные секции), эвристики DEX.
+- **Анализ DEX** на [androguard](https://github.com/androguard/androguard): какие API вызывает каждый метод, поведение в
+  духе [Quark-engine](https://github.com/quark-engine/quark-engine) (например, «читает MessagesStorage и открывает
+  соединение»), скрытые строки, которые восстанавливаются запуском собственных дешифраторов DEX в маленьком
+  интерпретаторе Dalvik, и декомпилированные классы с расшифрованными значениями в комментариях. Классы, которые
+  вызывает Python-часть плагина, связаны с тем, что они делают внутри DEX.
+- **Нативные библиотеки запускаются в VM**: `plugscope-native` загружает arm64-библиотеки через bionic-линкер телефона с
+  поддельными `JavaVM`/`JNIEnv`, записывает вызовы JNI и `RegisterNatives`, подставляет заглушки вместо недостающих
+  зависимостей и снимает память после конструкторов и `JNI_OnLoad`. Байты, которые отличаются от файла вне таблиц
+  релокаций, выдают код, расшифрованный при загрузке; восстановленный образ анализируется заново.
+- **Упаковщики и протекторы**: Detect It Easy и правила [APKiD](https://github.com/rednaga/APKiD) на сборке yara с модулем
+  dex.
+- **Дерево артефактов**: у каждого бинарника и каждой стадии кода записано происхождение (вшит, файл из архива, скачан,
+  записан на диск, восстановлен из памяти), в отчете это видно деревом.
 - **Сетевой replay (по желанию)**: VM в интернет не выходит. GET-запросы плагинов скачивает телефон и отдает им в
   следующем раунде, поэтому подгружаемые стадии, DEX и нативные библиотеки попадают в анализ.
 - **Защита от детекта VM**: плагин видит Python 3.11 по пути Chaquopy, файловую систему Android, правдоподобный `/proc`,
@@ -50,11 +63,14 @@ Framework.
 # 1. Detect It Easy с библиотеками Termux (bionic телефона приложение добавляет само во время проверки)
 python3 guest/build_die.py
 
-# 2. Ядро и initramfs гостя (Alpine 3.19 aarch64, Python 3.11, harness, индекс Java API)
+# 2. yara с модулем dex, нативный раннер (Android NDK) и правила APKiD
+python3 guest/build_native.py
+
+# 3. Ядро и initramfs гостя (Alpine 3.19 aarch64, Python 3.11, harness, индекс Java API)
 #    Индекс Java API строится из android.jar и исходников exteraGram
 python3 guest/build_guest.py --exteragram ../exteraGram-main
 
-# 3. Приложение
+# 4. Приложение
 cd android && ./gradlew assembleRelease
 ```
 
@@ -65,6 +81,15 @@ cd android && ./gradlew assembleRelease
 
 `tools/run_job.py out.json plugin1.plugin ...` запускает проверку с ПК через adb (с `--online` включается сетевой
 replay). `tools/selftest/antivm_probe.plugin` показывает, что плагин способен увидеть из песочницы.
+
+`tools/selftest/dex/make_probe.py` и `tools/selftest/native/build_selftest.py` собирают безвредные образцы со скрытыми
+строками, самораспаковывающейся секцией и заглушаемой зависимостью для проверки анализаторов.
+
+## Сторонние компоненты
+
+Образ гостя в APK содержит пакеты Alpine Linux, Detect It Easy (MIT), yara (BSD-3-Clause), androguard (Apache-2.0),
+networkx (BSD-3-Clause) и правила APKiD (GPL-3.0 или коммерческая лицензия, см. `opt/apkid` в образе). Приложение
+использует шрифты Roboto Flex и JetBrains Mono (SIL Open Font License 1.1).
 
 ## Безопасность
 

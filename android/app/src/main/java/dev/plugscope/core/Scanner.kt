@@ -26,6 +26,8 @@ class Scanner(private val context: Context, private val repository: Repository) 
         data class Status(val text: Int, val arg: String? = null) : Progress
         data class Plugin(val index: Int, val total: Int, val name: String) : Progress
         data class Console(val line: String) : Progress
+        /** Analysis stage inside the VM for the current plugin: static, pass1..3, binaries, rules. */
+        data class Stage(val name: String) : Progress
     }
 
     class ScanException(message: String, val consoleTail: List<String> = emptyList()) : Exception(message)
@@ -108,6 +110,7 @@ class Scanner(private val context: Context, private val repository: Repository) 
             budgetSec = settings.budgetSec
             passes = settings.passes
             die = settings.detectItEasy
+            native = settings.nativeRun
             timezone = TimeZone.getDefault().id
             networkCache = cache
             rules(rules)
@@ -195,6 +198,7 @@ class Scanner(private val context: Context, private val repository: Repository) 
                     val parts = line.split(" ", limit = 5)
                     onProgress(Progress.Plugin(parts[2].toInt(), parts[3].toInt(), parts.getOrElse(4) { "" }))
                 }
+                line.startsWith("PLUGSCOPE-STAGE $nonce ") -> onProgress(Progress.Stage(line.substringAfterLast(' ')))
                 line.startsWith("PLUGSCOPE-FATAL") -> fatal = line.removePrefix("PLUGSCOPE-FATAL").trim()
                 line.isNotBlank() -> {
                     tail.addLast(line)
@@ -221,4 +225,7 @@ data class Settings(
     val detectItEasy: Boolean = true,
     val networkReplay: Boolean = false,
     val networkRounds: Int = 3,
+    val nativeRun: Boolean = true,
+    val colorStyle: String = "dynamic",
+    val darkMode: String = "system",
 )

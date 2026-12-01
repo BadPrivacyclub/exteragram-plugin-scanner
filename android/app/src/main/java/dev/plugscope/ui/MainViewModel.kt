@@ -44,6 +44,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val error: String? = null,
         val errorTail: List<String> = emptyList(),
         val cancelled: Boolean = false,
+        val stage: String? = null,
+        val startedAt: Long = 0,
     )
 
     data class UiState(
@@ -85,6 +87,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _report = MutableStateFlow<ScanReport?>(null)
     val report: StateFlow<ScanReport?> = _report
+
+    private val _previous = MutableStateFlow<PluginReport?>(null)
+    /** Earlier scan of the plugin open on screen, for the comparison view. */
+    val previous: StateFlow<PluginReport?> = _previous
+
+    fun findPrevious(plugin: PluginReport) {
+        _previous.value = null
+        val nonce = _report.value?.nonce
+        viewModelScope.launch {
+            _previous.value = withContext(Dispatchers.IO) { runCatching { store.previousOf(plugin, nonce) }.getOrNull() }
+        }
+    }
 
     private var scanJob: Job? = null
 
@@ -272,7 +286,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val state = _ui.value
         val targets = state.plugins.filter { it.path in state.selected }.ifEmpty { state.plugins }
         if (targets.isEmpty() || scanJob?.isActive == true) return
-        _scan.value = ScanState(running = true, status = UiText(R.string.progress_prepare), total = targets.size)
+        _scan.value = ScanState(running = true, status = UiText(R.string.progress_prepare), total = targets.size,
+            startedAt = System.currentTimeMillis())
         scanJob = viewModelScope.launch {
             try {
                 val rules = if (state.settings.customRules && store.hasCustomRules()) store.rules() else null
@@ -282,8 +297,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             is Scanner.Progress.Status -> current.copy(status = UiText(progress.text, progress.arg))
                             is Scanner.Progress.Plugin -> current.copy(
                                 status = UiText(R.string.progress_analysing), index = progress.index,
-                                total = progress.total, current = progress.name,
+                                total = progress.total, current = progress.name, stage = null,
                             )
+                            is Scanner.Progress.Stage -> current.copy(stage = progress.name)
                             is Scanner.Progress.Console -> current.copy(console = (current.console + progress.line).takeLast(6))
                         }
                     }
@@ -322,6 +338,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val raw = _report.value?.raw ?: return
         viewModelScope.launch(Dispatchers.IO) {
             getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(raw.toByteArray()) }
+        }
+    }
+
+    fun exportHtml(uri: Uri) {
+        val report = _report.value ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            val html = dev.plugscope.core.HtmlExport.render(report)
+            getApplication<Application>().contentResolver.openOutputStream(uri)?.use { it.write(html.toByteArray()) }
         }
     }
 

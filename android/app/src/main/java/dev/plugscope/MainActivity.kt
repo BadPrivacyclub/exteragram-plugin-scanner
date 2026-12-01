@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.plugscope.ui.CompareScreen
 import dev.plugscope.ui.HistoryScreen
 import dev.plugscope.ui.MainViewModel
 import dev.plugscope.ui.PlugScopeTheme
@@ -48,9 +49,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            PlugScopeTheme {
+            val ui by vm.ui.collectAsStateWithLifecycle()
+            PlugScopeTheme(colorStyle = ui.settings.colorStyle, darkMode = ui.settings.darkMode) {
                 val shizuku by vm.connector.state.collectAsStateWithLifecycle()
-                val ui by vm.ui.collectAsStateWithLifecycle()
+                val previous by vm.previous.collectAsStateWithLifecycle()
                 val scan by vm.scan.collectAsStateWithLifecycle()
                 val report by vm.report.collectAsStateWithLifecycle()
                 var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -64,9 +66,13 @@ class MainActivity : ComponentActivity() {
                 val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
                     if (uri != null) vm.exportReport(uri)
                 }
+                val htmlExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+                    if (uri != null) vm.exportHtml(uri)
+                }
 
                 BackHandler(enabled = detail.isNotEmpty() || tab != 0) {
                     when {
+                        detail == "compare" -> detail = "plugin"
                         detail == "plugin" -> detail = "report"
                         detail.isNotEmpty() -> detail = ""
                         else -> tab = 0
@@ -75,13 +81,17 @@ class MainActivity : ComponentActivity() {
 
                 val current = report
                 when {
-                    detail == "plugin" && current != null && pluginIndex in current.plugins.indices ->
-                        PluginReportScreen(current.plugins[pluginIndex], onBack = { detail = "report" })
+                    detail == "compare" && current != null && pluginIndex in current.plugins.indices && previous != null ->
+                        CompareScreen(current.plugins[pluginIndex], previous!!, onBack = { detail = "plugin" })
+                    detail in setOf("plugin", "compare") && current != null && pluginIndex in current.plugins.indices ->
+                        PluginReportScreen(current.plugins[pluginIndex], hasPrevious = previous != null,
+                            onBack = { detail = "report" }, onCompare = { detail = "compare" })
                     detail == "report" && current != null -> ReportScreen(
                         current,
                         onBack = { detail = "" },
-                        onExport = { exporter.launch("plugscope-${System.currentTimeMillis()}.json") },
-                        onOpenPlugin = { pluginIndex = it; detail = "plugin" },
+                        onExportJson = { exporter.launch("plugscope-${System.currentTimeMillis()}.json") },
+                        onExportHtml = { htmlExporter.launch("plugscope-${System.currentTimeMillis()}.html") },
+                        onOpenPlugin = { pluginIndex = it; vm.findPrevious(current.plugins[it]); detail = "plugin" },
                     )
                     else -> Scaffold(
                         bottomBar = {

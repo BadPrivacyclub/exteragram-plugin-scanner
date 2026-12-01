@@ -43,6 +43,20 @@ class ReportStore(private val context: Context) {
         return result
     }
 
+    /** The most recent earlier scan of the same plugin (by id, else by name) with different contents. */
+    fun previousOf(plugin: PluginReport, excludeNonce: String?): PluginReport? {
+        for (saved in list()) {
+            val report = runCatching { load(saved.file) }.getOrNull() ?: continue
+            if (report.nonce == excludeNonce) continue
+            val match = report.plugins.firstOrNull { other ->
+                other.sha256 != plugin.sha256 &&
+                    ((plugin.id != null && other.id == plugin.id) || (plugin.id == null && other.displayName == plugin.displayName))
+            }
+            if (match != null) return match
+        }
+        return null
+    }
+
     fun defaultRules(): String = context.assets.open("rules.yaml").use { it.readBytes().toString(Charsets.UTF_8) }
 
     fun rules(): String = if (rulesFile.isFile) rulesFile.readText() else defaultRules()
@@ -64,11 +78,16 @@ class ReportStore(private val context: Context) {
             detectItEasy = prefs.getBoolean("die", true),
             networkReplay = prefs.getBoolean("network_replay", false),
             networkRounds = prefs.getInt("network_rounds", 3),
+            nativeRun = prefs.getBoolean("native_run", true),
+            colorStyle = prefs.getString("color_style", "dynamic") ?: "dynamic",
+            darkMode = prefs.getString("dark_mode", "system") ?: "system",
         )
         set(value) {
             prefs.edit().putInt("memory", value.memoryMib).putInt("budget", value.budgetSec).putInt("passes", value.passes)
                 .putBoolean("custom_rules", value.customRules).putBoolean("die", value.detectItEasy)
-                .putBoolean("network_replay", value.networkReplay).putInt("network_rounds", value.networkRounds).apply()
+                .putBoolean("network_replay", value.networkReplay).putInt("network_rounds", value.networkRounds)
+                .putBoolean("native_run", value.nativeRun).putString("color_style", value.colorStyle)
+                .putString("dark_mode", value.darkMode).apply()
         }
 
     fun clearHistory() {
