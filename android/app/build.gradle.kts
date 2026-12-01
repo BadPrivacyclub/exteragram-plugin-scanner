@@ -28,8 +28,8 @@ android {
         minSdk = 33
         targetSdk = 36
         // CI passes the release tag; local builds use these defaults.
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 2
-        versionName = project.findProperty("versionName") as String? ?: "0.2.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 3
+        versionName = project.findProperty("versionName") as String? ?: "1.0.0"
     }
 
     // Release signing comes from environment variables (CI secrets); without them the debug key is used.
