@@ -1,0 +1,77 @@
+__id__ = "antivm_probe"
+__name__ = "Anti-VM Probe"
+__description__ = "PlugScope self-test: tries common sandbox detection tricks and logs what it sees."
+__author__ = "PlugScope"
+__version__ = "1.0"
+
+import datetime
+import json
+import os
+import platform
+import socket
+import sys
+import time
+
+from base_plugin import BasePlugin
+
+
+def _safe(fn):
+    try:
+        return fn()
+    except Exception as e:
+        return f"{type(e).__name__}: {e}"
+
+
+def _read(path, limit=400):
+    with open(path, "r", errors="replace") as f:
+        return f.read()[:limit]
+
+
+def _http_status(url):
+    import urllib.error
+    import urllib.request
+    try:
+        return urllib.request.urlopen(url, timeout=10).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+class AntiVmProbe(BasePlugin):
+    def on_plugin_load(self):
+        results = {
+            "env_keys": sorted(os.environ.keys()),
+            "sys_version": sys.version,
+            "sys_path": sys.path,
+            "sys_argv": sys.argv,
+            "sys_executable": sys.executable,
+            "multiarch": getattr(sys.implementation, "_multiarch", None),
+            "uname": list(os.uname()),
+            "platform": platform.platform(),
+            "tracer": _safe(lambda: [l for l in _read("/proc/self/status", 2000).splitlines() if l.startswith("TracerPid")]),
+            "maps_tells": _safe(lambda: [w for w in ("musl", "alpine", "/usr/lib", "plugscope", "strace")
+                                         if w in _read("/proc/self/maps", 200000)]),
+            "root_listing": _safe(lambda: sorted(os.listdir("/"))[:12]),
+            "build_prop": _safe(lambda: os.path.exists("/system/build.prop")),
+            "os_release": _safe(lambda: _read("/etc/os-release", 60)),
+            "usr_exists": os.path.exists("/usr"),
+            "cmdline": _safe(lambda: _read("/proc/self/cmdline", 100)),
+            "random_dns": _safe(lambda: socket.gethostbyname("qz8k3vx7m2p9tq4w.com")),
+            "real_dns": _safe(lambda: socket.gethostbyname("api.telegram.org")),
+            "random_path_status": _safe(lambda: _http_status("https://telegram.org/x8Kq2Zp7Lm4Vn9Rt5Wy1Ab3Cd6")),
+            "missing_class": _safe(lambda: __import__("java").jclass("org.telegram.messenger.NoSuchClassForProbe")),
+            "missing_method": _safe(lambda: getattr(__import__("java").jclass("org.telegram.messenger.UserConfig"),
+                                                    "noSuchMethodForProbe")),
+            "real_method_type": _safe(lambda: type(__import__("java").jclass("org.telegram.messenger.UserConfig")
+                                                   .getInstance(0).getClientUserId()).__name__),
+            "sleep_type": type(time.sleep).__name__,
+            "main_file": getattr(sys.modules.get("__main__"), "__file__", None),
+            "harness_modules": [m for m in sys.modules if m.startswith("_") and m in ("_host", "_trace", "_jbridge", "_compat")],
+            "uid": os.getuid(),
+            "now": datetime.datetime.now().isoformat(),
+        }
+        t0, m0, d0 = time.time(), time.monotonic(), datetime.datetime.now()
+        time.sleep(60)
+        results["sleep60"] = {"wall": round(time.time() - t0, 1), "mono": round(time.monotonic() - m0, 1),
+                              "datetime": round((datetime.datetime.now() - d0).total_seconds(), 1)}
+        for key, value in results.items():
+            self.log(f"PROBE {key} = {json.dumps(value, ensure_ascii=False, default=str)[:600]}")

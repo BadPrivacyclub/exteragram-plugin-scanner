@@ -1,0 +1,17 @@
+# Plugin samples are live malware: never commit them.
+/samples/
+
+# Build output and caches
+/guest/build/
+__pycache__/
+*.pyc
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/.kotlin/
+/android/local.properties
+/android/.idea/
+*.iml
+*.apk
+*.keystore
+*.jks

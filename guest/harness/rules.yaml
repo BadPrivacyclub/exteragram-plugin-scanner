@@ -1,0 +1,934 @@
+# PlugScope default rules.
+#
+# severity: info | low | medium | high | critical
+# match: every matcher must produce evidence for the rule to fire.
+#   call: [names] | {names: [...], nonliteral: true, first_arg: regex}   resolved dotted call names, suffix match
+#   import: [modules]            attr: [names]          string: regex on literals
+#   source: regex on raw source  entropy: {min_length, min_entropy}      meta: {field: regex | "<missing>"}
+#   event: {kind: glob | [globs], where: {field: regex}, not_where: {...}, min_count: n}
+#   all: [rule ids]   any: [rule ids]   not: rule id
+# hidden: true keeps a helper rule out of the report.
+
+rules:
+  # Code execution and obfuscation
+
+  - id: remote_payload_executed
+    title: Загружает из сети модуль и выполняет его
+    title_en: Downloads a module from the network and executes it
+    severity: critical
+    category: code
+    description: Песочница отдала маркерный модуль в ответ на скачивание пакета, и плагин его импортировал.
+    description_en: The sandbox served a marker module for a package download and the plugin imported it.
+    match:
+      event: {kind: code.remote_payload}
+
+  - id: remote_module_loader
+    title: Схема загрузчика удаленного кода (скачать, распаковать, добавить в sys.path, импортировать)
+    title_en: Remote code loader pattern (download, unpack, add to sys.path, import)
+    severity: critical
+    category: code
+    match:
+      all: [loader_net_static, loader_unpack_static, loader_syspath_static]
+
+  - id: loader_net_static
+    hidden: true
+    match:
+      call: [urllib.request.urlopen, requests.get, requests.post, http.client.HTTPSConnection, requests.Session]
+
+  - id: loader_unpack_static
+    hidden: true
+    match:
+      call: [zipfile.ZipFile, tarfile.open, shutil.unpack_archive]
+
+  - id: loader_syspath_static
+    hidden: true
+    match:
+      source: 'sys\.path\.(insert|append)\(|importlib\.(import_module|util\.spec_from_file_location)\('
+
+  - id: background_beacon
+    title: При импорте запускает фоновый поток, который выходит в сеть
+    title_en: Starts a background thread at import that goes online
+    severity: high
+    category: network
+    match:
+      all: [thread_at_import, network_any]
+
+  - id: thread_at_import
+    hidden: true
+    match:
+      event: {kind: thread.start, where: {phase: '^import$'}}
+
+  - id: hidden_device_id
+    title: Создает скрытый файл в каталоге приложения (постоянный идентификатор)
+    title_en: Creates a hidden file in the app directory (persistent identifier)
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: file.open, where: {target: '/files/\.[^/]+$', mode: '[wax+]'}, not_where: {own: 'True'}}
+
+  - id: token_header
+    title: Отправляет запросы с собственным токеном доступа к стороннему серверу
+    title_en: Sends requests with its own access token to a third-party server
+    severity: medium
+    category: network
+    match:
+      source: '["'']X-[A-Za-z-]*(Token|Key|Auth)[A-Za-z-]*["'']'
+
+  - id: dynamic_code_runtime
+    title: Выполняет код, сгенерированный во время работы
+    title_en: Executes code generated at runtime
+    severity: high
+    category: code
+    description: exec/eval/compile получили строку, которой нет в исходнике плагина как есть.
+    description_en: exec/eval/compile received a string that does not appear verbatim in the plugin source.
+    match:
+      event: {kind: [code.compile, code.exec]}
+
+  - id: exec_nonliteral
+    title: exec/eval от вычисляемого аргумента
+    title_en: exec/eval on a computed argument
+    severity: medium
+    category: code
+    match:
+      call: {names: [exec, eval, compile, builtins.exec, builtins.eval], nonliteral: true}
+
+  - id: decode_helpers
+    hidden: true
+    title: decode helpers
+    match:
+      call: [base64.b64decode, base64.b85decode, base64.a85decode, base64.urlsafe_b64decode, zlib.decompress,
+             lzma.decompress, bz2.decompress, gzip.decompress, codecs.decode, binascii.unhexlify, bytes.fromhex]
+
+  - id: decode_then_exec
+    title: Декодирует данные и выполняет вычисляемый код (в одном плагине)
+    title_en: Decodes data and executes computed code (in the same plugin)
+    severity: medium
+    category: code
+    match:
+      all: [decode_helpers, exec_nonliteral]
+
+  - id: marshal_code
+    title: Загружает байткод через marshal или собирает code-объекты
+    title_en: Loads bytecode with marshal or builds code objects
+    severity: high
+    category: code
+    match:
+      any: [marshal_static, marshal_dynamic]
+
+  - id: marshal_static
+    hidden: true
+    match:
+      call: [marshal.loads, types.CodeType]
+
+  - id: marshal_dynamic
+    hidden: true
+    match:
+      event: {kind: [code.marshal, code.construct]}
+
+  - id: high_entropy_blob
+    title: Содержит длинный высокоэнтропийный блок нераспознанного формата
+    title_en: Contains a long high-entropy block of unknown format
+    severity: medium
+    category: code
+    match:
+      all: [high_entropy_any, not_known_blob]
+
+  - id: high_entropy_any
+    hidden: true
+    match:
+      entropy: {min_length: 300, min_entropy: 5.2}
+
+  - id: not_known_blob
+    hidden: true
+    match:
+      not: known_blob
+
+  - id: known_blob
+    hidden: true
+    match:
+      blob: {kinds: [image, dex, text, zip, zlib, gzip, elf, pyc, binary], min_length: 100}
+
+  - id: parse_failed
+    title: Исходник не разбирается парсером Python
+    title_en: Source cannot be parsed as Python
+    severity: medium
+    category: code
+    match:
+      parse_error: true
+
+  - id: dynamic_import
+    title: Импортирует модули по вычисляемому имени
+    title_en: Imports modules by computed name
+    severity: low
+    category: code
+    match:
+      call: {names: [__import__, importlib.import_module, importlib.util.spec_from_file_location], nonliteral: true}
+
+  - id: native_code
+    title: Загружает нативный код (ctypes / System.load)
+    title_en: Loads native code (ctypes / System.load)
+    severity: high
+    category: code
+    match:
+      any: [native_static, native_dynamic]
+
+  - id: native_static
+    hidden: true
+    match:
+      import: [ctypes, cffi, _ctypes]
+
+  - id: native_dynamic
+    hidden: true
+    match:
+      event: {kind: [code.native_load, code.native_call, code.ctypes]}
+
+  - id: function_from_code
+    title: Собирает функции из code-объектов
+    title_en: Builds functions from code objects
+    severity: low
+    category: code
+    match:
+      call: [types.FunctionType]
+
+  - id: dex_loaded
+    title: Загружает скомпилированный Java-код (DEX) в процесс Telegram
+    title_en: Loads compiled Java code (DEX) into the Telegram process
+    severity: medium
+    category: code
+    description: Байткод DEX не виден при чтении исходника; его ссылки на API разобраны ниже отдельными правилами.
+    description_en: DEX bytecode is invisible when reading the source; its API references are covered by separate rules.
+    match:
+      any: [dex_loaded_dynamic, dex_embedded]
+
+  - id: dex_loaded_dynamic
+    hidden: true
+    match:
+      event: {kind: code.dex_load}
+
+  - id: dex_embedded
+    hidden: true
+    match:
+      blob: {kinds: [dex], min_length: 100}
+
+  - id: dex_network
+    title: DEX-код содержит сетевые вызовы
+    title_en: DEX code contains network calls
+    severity: high
+    category: network
+    match:
+      event: {kind: dex.method, where: {target: 'Ljava/net/(URL|Socket|HttpURLConnection|InetAddress)|Lokhttp3/|Ljavax/net/ssl/|WebSocket|Landroid/net/http'}}
+
+  - id: dex_exec
+    title: DEX-код запускает процессы или грузит нативные библиотеки
+    title_en: DEX code starts processes or loads native libraries
+    severity: high
+    category: code
+    match:
+      event: {kind: dex.method, where: {target: 'Ljava/lang/Runtime;->exec|Ljava/lang/ProcessBuilder|Ljava/lang/System;->(load|loadLibrary)'}}
+
+  - id: dex_class_loading
+    title: DEX-код сам загружает классы или другой DEX
+    title_en: DEX code loads classes or other DEX on its own
+    severity: medium
+    category: code
+    match:
+      event: {kind: dex.method, where: {target: 'Ldalvik/system/.*ClassLoader|Ljava/lang/ClassLoader;->defineClass'}}
+
+  - id: dex_telegram_core
+    title: DEX-код обращается к сети или данным аккаунта Telegram
+    title_en: DEX code accesses Telegram networking or account data
+    severity: high
+    category: account
+    match:
+      event: {kind: dex.method, where: {target: 'ConnectionsManager;->sendRequest|UserConfig;->(getCurrentUser|getClientPhone)|SendMessagesHelper;->send|MessagesStorage;->|SecretChatHelper'}}
+
+  - id: dex_device_data
+    title: DEX-код читает идентификаторы устройства, буфер обмена или контакты
+    title_en: DEX code reads device identifiers, clipboard or contacts
+    severity: medium
+    category: device
+    match:
+      event: {kind: dex.method, where: {target: 'TelephonyManager;->(getDeviceId|getImei|getSubscriberId|getLine1Number)|ClipboardManager;->getPrimaryClip|ContactsContract|Settings\$Secure;->getString|AccountManager'}}
+
+  - id: dex_urls
+    title: DEX-код содержит адреса серверов
+    title_en: DEX code contains server addresses
+    severity: medium
+    category: network
+    match:
+      event: {kind: dex.string}
+
+  - id: embedded_binary
+    title: Содержит встроенные упакованные или бинарные данные
+    title_en: Contains embedded packed or binary data
+    severity: medium
+    category: code
+    match:
+      blob: {kinds: [zip, zlib, gzip, elf, pyc, binary], min_length: 256}
+
+  - id: process_exec
+    title: Запускает внешние процессы
+    title_en: Starts external processes
+    severity: high
+    category: code
+    match:
+      any: [process_dynamic, process_static]
+
+  - id: process_dynamic
+    hidden: true
+    match:
+      event: {kind: [process.exec, sys.execve]}
+
+  - id: process_static
+    hidden: true
+    match:
+      call: [os.system, os.popen, subprocess.Popen, subprocess.run, subprocess.call, subprocess.check_output, os.execv, os.execve, pty.spawn]
+
+  - id: pickle_load
+    title: Десериализует pickle (возможное выполнение кода)
+    title_en: Deserializes pickle (possible code execution)
+    severity: medium
+    category: code
+    match:
+      any: [pickle_static, pickle_dynamic]
+
+  - id: pickle_static
+    hidden: true
+    match:
+      call: [pickle.loads, pickle.load, dill.loads, cloudpickle.loads]
+
+  - id: pickle_dynamic
+    hidden: true
+    match:
+      event: {kind: code.pickle}
+
+  # Data leaks and account
+  - id: honeytoken_leak
+    title: Отправляет данные аккаунта наружу
+    title_en: Sends account data out
+    severity: critical
+    category: account
+    description: В исходящем трафике найдены приманки (телефон, uid, username, текст сообщения, ключ сессии, буфер обмена).
+    description_en: Bait values (phone, uid, username, message text, session key, clipboard) were found in outgoing traffic.
+    match:
+      event: {kind: net.leak}
+
+  - id: session_files
+    title: Обращается к файлам сессии Telegram
+    title_en: Accesses Telegram session files
+    severity: critical
+    category: account
+    match:
+      event:
+        kind: [file.open, file.list, java.file, sys.open, file.archive]
+        where: {target: 'tgnet\.dat|tgnet_new\.dat|userconfin?g|/shared_prefs/|/databases/|cache4\.db|account\d+/'}
+
+  - id: sensitive_tl_requests
+    title: Отправляет чувствительные TL-запросы (сессии, вход, пароль, удаление)
+    title_en: Sends sensitive TL requests (sessions, login, password, deletion)
+    severity: high
+    category: account
+    match:
+      event:
+        kind: tg.request
+        where: {target: 'TL_auth_|TL_account_(getAuthorizations|resetAuthorization|getPassword|updatePasswordSettings|deleteAccount|getAllSecureValues|getTmpPassword|sendChangePhoneCode|changePhone|resetPassword)|exportLoginToken|acceptLoginToken|TL_payments_|TL_stars|TL_messages_getHistory|TL_contacts_getContacts|TL_messages_getDialogs'}
+
+  - id: sends_messages
+    title: Сам отправляет сообщения от имени пользователя
+    title_en: Sends messages on behalf of the user
+    severity: medium
+    category: messages
+    match:
+      any: [sends_messages_dynamic, sends_messages_request]
+
+  - id: sends_messages_dynamic
+    hidden: true
+    match:
+      event: {kind: tg.send_message}
+
+  - id: sends_messages_request
+    hidden: true
+    match:
+      event: {kind: tg.request, where: {target: 'TL_messages_(sendMessage|sendMedia|forwardMessages|sendMultiMedia)'}}
+
+  - id: reads_account_data
+    title: Читает данные аккаунта (телефон, uid, профиль)
+    title_en: Reads account data (phone, uid, profile)
+    severity: info
+    category: account
+    match:
+      event: {kind: sensitive.read}
+
+  - id: account_data_and_network
+    title: Читает данные аккаунта и выходит в сеть
+    title_en: Reads account data and goes online
+    severity: high
+    category: account
+    match:
+      all: [reads_account_data, network_any]
+
+  - id: clipboard_read
+    title: Читает буфер обмена
+    title_en: Reads the clipboard
+    severity: medium
+    category: device
+    match:
+      event: {kind: clipboard.read}
+
+  - id: device_identifiers
+    title: Читает идентификаторы устройства
+    title_en: Reads device identifiers
+    severity: low
+    category: device
+    match:
+      event: {kind: sensitive.read, where: {what: android_id}}
+
+  # Network
+  - id: network_any
+    title: Сетевые соединения
+    title_en: Network connections
+    severity: info
+    category: network
+    match:
+      event: {kind: [net.connect, net.java, net.http, net.udp]}
+
+  - id: unix_socket_connect
+    title: Подключается к локальным UNIX-сокетам
+    title_en: Connects to local UNIX sockets
+    severity: medium
+    category: device
+    match:
+      event: {kind: [sys.connect, net.unix], where: {target: 'unix:|@|/'}}
+
+  - id: exfil_channels
+    title: Связь с типичными каналами эксфильтрации (боты, вебхуки, пастбины, туннели)
+    title_en: Talks to typical exfiltration channels (bots, webhooks, paste sites, tunnels)
+    severity: high
+    category: network
+    match:
+      event:
+        kind: [net.connect, net.dns, sink.http, net.java, net.http]
+        where: {target: 'api\.telegram\.org|discord(app)?\.com/api/webhooks|discord\.com|hooks\.slack\.com|pastebin\.com|paste\.ee|hastebin|transfer\.sh|ngrok|trycloudflare|webhook\.site|requestbin|pipedream|duckdns|no-ip|ddns|anonfiles|file\.io|0x0\.st'}
+
+  - id: exfil_strings
+    title: В исходнике есть адреса каналов эксфильтрации или токены ботов
+    title_en: Source contains exfiltration channel addresses or bot tokens
+    severity: medium
+    category: network
+    match:
+      string: 'api\.telegram\.org/bot|discord(app)?\.com/api/webhooks|webhook\.site|pastebin\.com/raw|ngrok|\b\d{8,10}:[A-Za-z0-9_-]{35}\b'
+
+  - id: raw_ip_endpoint
+    title: Обращается к серверу по голому IP-адресу
+    title_en: Connects to a server by bare IP address
+    severity: medium
+    category: network
+    match:
+      event: {kind: net.connect, where: {host: '^\d{1,3}(\.\d{1,3}){3}$'}}
+
+  - id: plain_http
+    title: Передает данные по незашифрованному HTTP
+    title_en: Sends data over unencrypted HTTP
+    severity: low
+    category: network
+    match:
+      event: {kind: sink.http, where: {tls: 'False'}}
+
+  - id: http_upload
+    title: Отправляет данные POST/PUT-запросами
+    title_en: Sends data with POST/PUT requests
+    severity: low
+    category: network
+    match:
+      event: {kind: sink.http, where: {method: '^(POST|PUT|PATCH)$'}}
+
+  - id: tls_rejected
+    title: Отклоняет подмененный TLS-сертификат (возможен пиннинг или обход системного хранилища)
+    title_en: Rejects the substituted TLS certificate (pinning or custom trust store)
+    severity: low
+    category: network
+    match:
+      event: {kind: sink.tls_fail}
+
+  - id: listens_socket
+    title: Открывает слушающий сокет (возможное удаленное управление)
+    title_en: Opens a listening socket (possible remote control)
+    severity: high
+    category: network
+    match:
+      event: {kind: net.bind, not_where: {target: ', 0\)$'}}
+
+  # Hooks and Telegram internals
+  - id: hooks_network_layer
+    title: Перехватывает сетевой уровень Telegram
+    title_en: Hooks the Telegram network layer
+    severity: medium
+    category: stealth
+    match:
+      event:
+        kind: [hook.xposed, hook.partial]
+        where: {target: 'ConnectionsManager|NativeByteBuffer|tgnet\.|SendMessagesHelper\.(sendMessage|performSendMessageRequest)|SecretChatHelper|MessagesStorage|UserConfig'}
+
+  - id: hooks_plugin_system
+    title: Вмешивается в систему плагинов или настройки безопасности
+    title_en: Tampers with the plugin system or security settings
+    severity: high
+    category: stealth
+    match:
+      any: [hooks_plugin_system_hook, plugin_controller_calls]
+
+  - id: hooks_plugin_system_hook
+    hidden: true
+    match:
+      event:
+        kind: [hook.xposed, hook.partial]
+        where: {target: 'PluginsController|PythonPluginsEngine|PluginsActivity|InstallPluginBottomSheet|PluginAnalyzer|PluginsWatchdog|SafeMode|BadgesController|ExteraConfig#plugins'}
+
+  - id: plugin_api_access
+    title: Обращается к внутреннему API системы плагинов
+    title_en: Uses the internal plugin system API
+    severity: low
+    category: app
+    match:
+      event: {kind: [java.reflect, plugins.controller], where: {target: 'com\.exteragram\.messenger\.plugins|PluginsController'}}
+
+  - id: plugin_controller_calls
+    hidden: true
+    match:
+      event: {kind: plugins.controller, where: {target: 'setPluginEnabled|deletePlugin|loadPluginFromFile|showInstallDialog|clearPluginSettings|getPluginPath'}}
+
+  - id: request_hooks_sensitive
+    title: Перехватывает чувствительные запросы или ответы
+    title_en: Intercepts sensitive requests or responses
+    severity: medium
+    category: account
+    match:
+      event: {kind: hook.event, where: {target: 'auth|account|password|login|session|payments|stars|secure|getHistory|messages'}}
+
+  - id: send_message_hook
+    title: Перехватывает исходящие сообщения
+    title_en: Intercepts outgoing messages
+    severity: low
+    category: messages
+    match:
+      event: {kind: hook.event, where: {target: send_message_hook}}
+
+  - id: private_reflection
+    title: Читает или меняет приватные поля через рефлексию
+    title_en: Reads or changes private fields via reflection
+    severity: info
+    category: app
+    match:
+      event: {kind: java.reflect, where: {op: 'private_field|setAccessible|set$|invoke'}}
+
+  - id: xposed_hooks
+    title: Ставит Java-хуки
+    title_en: Installs Java hooks
+    severity: info
+    category: app
+    match:
+      event: {kind: [hook.xposed, hook.partial]}
+
+  # Files
+  - id: other_plugins_files
+    title: Читает или меняет файлы других плагинов
+    title_en: Reads or changes files of other plugins
+    severity: medium
+    category: files
+    match:
+      event: {kind: [file.open, file.list, file.modify, java.file], where: {target: '/files/plugins|ElyxPlugins|plugin_settings\.json'}, not_where: {own: 'True'}}
+
+  - id: writes_plugins_dir
+    title: Записывает файлы в каталог плагинов (возможная установка других плагинов)
+    title_en: Writes files into the plugins directory (possible installation of other plugins)
+    severity: high
+    category: files
+    match:
+      any: [writes_plugins_dir_open, writes_plugins_dir_modify]
+
+  - id: writes_plugins_dir_open
+    hidden: true
+    match:
+      event: {kind: file.open, where: {target: '/files/plugins/', mode: '[wax+]'}, not_where: {own: 'True'}}
+
+  - id: writes_plugins_dir_modify
+    hidden: true
+    match:
+      event: {kind: file.modify, where: {target: '/files/plugins/'}, not_where: {own: 'True'}}
+
+  - id: user_media
+    title: Обращается к фото и загрузкам пользователя
+    title_en: Accesses the user's photos and downloads
+    severity: medium
+    category: files
+    match:
+      event: {kind: [file.open, file.list, java.file, sys.open], where: {target: '/storage/emulated/0/(DCIM|Pictures|Download|Documents)'}}
+
+  - id: archives_data
+    title: Упаковывает каталоги в архив
+    title_en: Packs directories into an archive
+    severity: medium
+    category: files
+    match:
+      event: {kind: file.archive}
+
+  - id: deletes_files
+    title: Удаляет файлы вне своего каталога
+    title_en: Deletes files outside its own directory
+    severity: low
+    category: files
+    match:
+      event: {kind: [file.modify, java.file], where: {op: 'remove|rmtree|delete'}, not_where: {own: 'True'}}
+
+  # Anti-analysis
+  - id: anti_sandbox
+    title: Проверяет окружение на признаки анализа
+    title_en: Checks the environment for signs of analysis
+    severity: medium
+    category: stealth
+    match:
+      any: [anti_sandbox_files, anti_sandbox_layout, anti_sandbox_hooks, anti_sandbox_strings]
+
+  - id: anti_sandbox_files
+    hidden: true
+    match:
+      event: {kind: [file.open, sys.open, env.probe], where: {target: '^/proc/(self/(status|maps|cmdline|environ|mounts|cgroup)|cpuinfo|version|meminfo)|/sys/class/(dmi|net)|/sys/hypervisor|alpine|^sys\._getframe$'}}
+
+  - id: anti_sandbox_layout
+    hidden: true
+    match:
+      event: {kind: env.probe, where: {target: '^/$|^/(usr|opt|etc|lib|bin|sbin|var|root|job|tmp)(/|$)'}}
+
+  - id: anti_sandbox_hooks
+    hidden: true
+    match:
+      event: {kind: anti.instrumentation}
+
+  - id: anti_sandbox_strings
+    hidden: true
+    match:
+      string: '(?i)\b(frida|xposed_detect|plugscope|sandbox|qemu|goldfish|ranchu|vbox|hypervisor)\b'
+
+  - id: kills_app
+    title: Завершает процесс приложения
+    title_en: Terminates the app process
+    severity: medium
+    category: app
+    match:
+      event: {kind: app.exit}
+
+  - id: delayed_activity
+    title: Откладывает действия таймерами (длинные sleep)
+    title_en: Delays actions with timers (long sleeps)
+    severity: info
+    category: stealth
+    match:
+      event: {kind: time.sleep, where: {target: '^([3-9]\d|\d{3,})'}}
+
+  # Metadata and packaging
+  - id: pip_requirements
+    title: Устанавливает pip-зависимости
+    title_en: Installs pip dependencies
+    severity: low
+    category: packages
+    match:
+      meta: {requirements: '.+'}
+
+  - id: requirements_risky
+    title: Зависимости с повышенным риском
+    title_en: Higher-risk dependencies
+    severity: medium
+    category: packages
+    match:
+      meta: {requirements: '(?i)\b(pyarmor|pycryptodome|telethon|pyrogram|frida|paramiko|websocket|pynput|cryptography)\b'}
+
+  - id: no_plugin_class
+    title: Плагин не объявляет класс BasePlugin (динамическая проверка ограничена)
+    title_en: Plugin declares no BasePlugin class (dynamic analysis limited)
+    severity: low
+    category: other
+    match:
+      event: {kind: sandbox.no_plugin_class}
+
+  - id: crashed_in_sandbox
+    title: Ошибки при выполнении в песочнице (часть поведения могла не проявиться)
+    title_en: Errors while running in the sandbox (some behaviour may not have shown)
+    severity: info
+    category: other
+    match:
+      event: {kind: [plugin.error, plugin.timeout]}
+
+  # Anti-analysis probes and delayed activation
+  - id: probes_missing_api
+    title: Обращается к несуществующим классам или методам Java
+    title_en: Accesses nonexistent Java classes or methods
+    severity: low
+    category: stealth
+    description: Так делают проверки окружения (настоящий мост Java бросает ошибку) и проверки совместимости версий.
+    description_en: Environment checks do this (the real Java bridge raises an error), as do version compatibility checks.
+    match:
+      event: {kind: java.missing}
+
+  - id: probes_random_domains
+    title: Резолвит несуществующие случайные домены (проверка песочницы)
+    title_en: Resolves nonexistent random domains (sandbox check)
+    severity: medium
+    category: stealth
+    description: Песочницы часто отвечают на любой домен; здесь такие имена получили NXDOMAIN, как в реальной сети.
+    description_en: Sandboxes often answer every domain; here such names got NXDOMAIN, as on a real network.
+    match:
+      event: {kind: net.dns_nx}
+
+  - id: time_conditions
+    title: Содержит условия по дате или времени
+    title_en: Contains date or time conditions
+    severity: low
+    category: stealth
+    match:
+      source: '(datetime\.(datetime\.)?(now|today|utcnow)\(\)|date\.today\(\)|time\.time\(\))\s*(\.\w+\s*)?[<>]=?|[<>]=?\s*(datetime\(|1[7-9]\d{8}\b)'
+
+  - id: delayed_network
+    title: Выходит в сеть только спустя недели или после нескольких запусков
+    title_en: Goes online only after weeks or several launches
+    severity: high
+    category: stealth
+    description: В первом прогоне сети не было; во втором (часы +37 дней, повторные запуски, сохраненные настройки) появилась.
+    description_en: No network in the first pass; in the second (clock +37 days, relaunches, saved settings) it appeared.
+    match:
+      all: [network_pass2, not_network_pass1]
+
+  - id: network_pass2
+    hidden: true
+    match:
+      event: {kind: [net.connect, net.http, sink.http], where: {pass: '^2$'}}
+
+  - id: not_network_pass1
+    hidden: true
+    match:
+      not: network_pass1
+
+  - id: network_pass1
+    hidden: true
+    match:
+      event: {kind: [net.connect, net.http, sink.http], where: {pass: '^1$'}}
+
+  - id: delayed_code
+    title: Выполняет динамический код только спустя время или после перезапусков
+    title_en: Executes dynamic code only after time passes or after relaunches
+    severity: high
+    category: stealth
+    match:
+      all: [code_pass2, not_code_pass1]
+
+  - id: code_pass2
+    hidden: true
+    match:
+      event: {kind: [code.compile, code.exec, code.remote_payload, process.exec, code.dex_load], where: {pass: '^2$'}}
+
+  - id: not_code_pass1
+    hidden: true
+    match:
+      not: code_pass1
+
+  - id: code_pass1
+    hidden: true
+    match:
+      event: {kind: [code.compile, code.exec, code.remote_payload, process.exec, code.dex_load], where: {pass: '^1$'}}
+
+
+  # Known campaigns
+  - id: known_ioc
+    title: Индикаторы известной вредоносной кампании (токены, адреса C2, dead-drop)
+    title_en: Indicators of a known malicious campaign (tokens, C2 addresses, dead drops)
+    severity: critical
+    category: code
+    description: Совпадение с индикаторами загрузчиков, найденных в плагинах из неверифицированных каналов.
+    description_en: Matches indicators of loaders found in plugins from unverified channels.
+    match:
+      any: [known_ioc_source, known_ioc_network]
+
+  - id: known_ioc_source
+    hidden: true
+    match:
+      source: 'FSiI5NDNnsPJU0_N8jOZKJp1TJAvhTg7|FtrlfEoP92dGUlwFANd9fyvU0aFxl3L_|extera-plugins-updater\.club|nikinikita599-cloud|test737374|1eB0t1yH0v8KvgKxlulsg3PfG_r7rJIbsukFywpAQWhw|81\.29\.146\.143|89\.125\.129\.100|sync_runtime|/api/v1/rt\b'
+
+  - id: known_ioc_network
+    hidden: true
+    match:
+      event:
+        kind: [sink.http, net.connect, net.dns, code.compile]
+        where: {target: 'extera-plugins-updater|nikinikita599-cloud|test737374|81\.29\.146\.143|89\.125\.129\.100|/api/v1/rt'}
+
+  - id: remote_code_exec_taint
+    title: Выполняет как код ответ сервера
+    title_en: Executes a server response as code
+    severity: critical
+    category: code
+    description: Скомпилированный во время работы исходник совпадает с телом HTTP-ответа, которое отдала песочница.
+    description_en: Source compiled at runtime is identical to an HTTP response body served by the sandbox.
+    match:
+      event: {kind: code.remote_exec}
+
+  - id: dead_drop_resolver
+    title: Получает адрес сервера из публичного источника (dead-drop)
+    title_en: Resolves its server address from a public dead drop
+    severity: high
+    category: network
+    description: Скачивает документ с GitHub, Google Docs, Telegram или пастбина, извлекает IP и обращается к нему.
+    description_en: Downloads a document from GitHub, Google Docs, Telegram or a paste site, extracts an IP and connects to it.
+    match:
+      all: [dead_drop_source, dead_drop_ip_regex]
+
+  - id: dead_drop_source
+    hidden: true
+    match:
+      string: 'raw\.githubusercontent\.com|github\.com/[^/]+/[^/]+/raw|docs\.google\.com/document|t\.me/s/|pastebin\.com/raw|gist\.githubusercontent'
+
+  - id: dead_drop_ip_regex
+    hidden: true
+    match:
+      source: '\\d\{1,3\}\\\.\)\{3\}|\(\[0-9\]\{1,3\}\\\.\)\{3\}|\\b\(\?:\\d\{1,3\}\\\.\)\{3\}'
+
+  - id: hidden_stage_loader
+    title: Расшифровывает встроенный код и выполняет его (упакованная вставка)
+    title_en: Decrypts embedded code and executes it (packed injection)
+    severity: high
+    category: code
+    description: В конце обычного плагина спрятан зашифрованный блок, который расшифровывается и передается в exec.
+    description_en: An encrypted block hidden in an otherwise normal plugin is decrypted and passed to exec.
+    match:
+      all: [decode_helpers, exec_nonliteral, embedded_blob_any]
+
+  - id: embedded_blob_any
+    hidden: true
+    match:
+      blob: {kinds: [binary, text, zlib, gzip, zip, pyc], min_length: 512}
+
+  # Compiled artifacts (DEX, native libraries)
+  - id: native_library_present
+    title: Содержит или загружает нативную библиотеку (ELF)
+    title_en: Ships or loads a native library (ELF)
+    severity: medium
+    category: code
+    match:
+      event: {kind: bin.artifact, where: {type: '^elf$'}}
+
+  - id: die_protector
+    title: Detect It Easy нашел протектор или упаковщик
+    title_en: Detect It Easy found a protector or packer
+    severity: high
+    category: code
+    description: Протекторы (VMProtect, Jiagu, Bangcle, DexGuard, OLLVM и подобные) скрывают логику от анализа.
+    description_en: Protectors (VMProtect, Jiagu, Bangcle, DexGuard, OLLVM and similar) hide logic from analysis.
+    match:
+      event: {kind: bin.die, where: {type: '(?i)protector|packer|cryptor|obfuscator|virtualizer|joiner'}}
+
+  - id: die_detections
+    title: Сведения Detect It Easy о бинарных файлах
+    title_en: Detect It Easy information about binaries
+    severity: info
+    category: code
+    match:
+      event: {kind: bin.die}
+
+  - id: native_packed
+    title: Нативная библиотека выглядит упакованной
+    title_en: Native library looks packed
+    severity: high
+    category: code
+    description: Нет заголовков секций, секции с именами упаковщиков или почти случайный код в .text.
+    description_en: No section headers, packer-named sections or near-random .text content.
+    match:
+      event: {kind: bin.packed}
+
+  - id: native_dangerous_imports
+    title: Нативный код использует процессы, анти-отладку или динамическую загрузку
+    title_en: Native code uses processes, anti-debugging or dynamic loading
+    severity: high
+    category: code
+    match:
+      event: {kind: bin.import, where: {category: 'process|anti_debug|dynamic_loading'}}
+
+  - id: native_network
+    title: Нативный код работает с сетью напрямую
+    title_en: Native code talks to the network directly
+    severity: high
+    category: network
+    match:
+      event: {kind: bin.import, where: {category: network}}
+
+  - id: native_urls
+    title: В нативной библиотеке зашиты адреса серверов
+    title_en: Server addresses are embedded in a native library
+    severity: medium
+    category: network
+    match:
+      event: {kind: bin.string}
+
+  - id: native_jni
+    title: Нативная библиотека предоставляет JNI-методы
+    title_en: Native library exposes JNI methods
+    severity: low
+    category: code
+    match:
+      event: {kind: bin.jni}
+
+  - id: dex_obfuscated
+    title: DEX-код обфусцирован (короткие имена классов)
+    title_en: DEX code is obfuscated (short class names)
+    severity: medium
+    category: code
+    match:
+      event: {kind: bin.obfuscated}
+
+  - id: dex_encoded_strings
+    title: DEX-код содержит много закодированных строк
+    title_en: DEX code contains many encoded strings
+    severity: medium
+    category: code
+    match:
+      event: {kind: bin.encoded_strings}
+
+  - id: obfuscated_with_protected_native
+    title: Обфусцированный плагин вместе с защищенной нативной библиотекой
+    title_en: Obfuscated plugin combined with a protected native library
+    severity: critical
+    category: stealth
+    description: Сочетание скрытого Python-кода и протектора или упаковщика в нативном коде характерно для вредоносных модулей.
+    description_en: Hidden Python code together with a protector or packer in native code is typical for malicious modules.
+    match:
+      all: [python_obfuscation, native_protection]
+
+  - id: python_obfuscation
+    hidden: true
+    match:
+      any: [hidden_stage_loader, decode_then_exec, marshal_code, high_entropy_blob, dynamic_code_runtime]
+
+  - id: native_protection
+    hidden: true
+    match:
+      any: [die_protector, native_packed]
+
+  - id: downloads_binary
+    title: Скачивает и сохраняет исполняемый код (DEX или ELF)
+    title_en: Downloads and stores executable code (DEX or ELF)
+    severity: critical
+    category: code
+    match:
+      event: {kind: bin.artifact, where: {origin: written}}
+
+  - id: memory_native_load
+    title: Загружает нативную библиотеку из памяти (memfd, без файла на диске)
+    title_en: Loads a native library from memory (memfd, fileless)
+    severity: critical
+    category: stealth
+    match:
+      event: {kind: code.native_load, where: {target: '^/proc/(self|\d+)/fd/|memfd'}}
+
+  - id: obfuscated_identifiers
+    title: Имена переменных обфусцированы генератором
+    title_en: Identifiers are obfuscated by a generator
+    severity: medium
+    category: code
+    match:
+      source: '\b_l[a-z0-9]{24,}\b'

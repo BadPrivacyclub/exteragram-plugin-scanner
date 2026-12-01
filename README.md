@@ -1,0 +1,84 @@
+# exteraGram Plugin Scanner (PlugScope)
+
+[Русская версия](README.ru.md)
+
+An Android app that audits exteraGram plugins (`.plugin`, `.elyx`) before you trust them. Each plugin runs inside a real
+KVM virtual machine on the phone, in an emulated exteraGram with bait account data, while every connection, file access,
+hook, dynamically compiled piece of code and loaded binary is recorded and checked against a rule set.
+
+No root needed: the VM is started through [Shizuku](https://shizuku.rikka.app/) with the shell user's Android
+Virtualization Framework permissions.
+
+## What it does
+
+- **Static analysis**: AST facts, decoded embedded blobs (DEX, ELF, zip), obfuscation markers, metadata.
+- **Dynamic analysis in a VM**: the plugin is imported and driven through its entry points: `on_plugin_load`, settings,
+  menu items, request/update/send hooks, Xposed and partial hook callbacks, app events, deferred tasks, a second "aged"
+  pass weeks later with relaunches.
+- **Network sinkhole**: kernel-level redirection, fake DNS (NXDOMAIN for generated names), TLS interception with per-SNI
+  certificates, honeytoken search in all outgoing data, dead-drop aware responses.
+- **Remote code detection**: code compiled from a server response, downloaded modules that get imported, stage loaders.
+- **Binaries**: DEX files and native libraries are collected from the package, from embedded blobs, from disk writes and
+  from memory at `dlopen` time (memfd), then analysed with [Detect It Easy](https://github.com/horsicq/DIE-engine)
+  inside the VM, an ELF parser (imports, JNI exports, encrypted sections) and DEX heuristics.
+- **Optional network replay**: the VM never goes online. GET requests the plugins made are fetched by the phone and
+  served to them in the next round, so downloaded stages, DEX and native libraries reach the analysis.
+- **Anti-VM hardening**: the plugin sees Python 3.11 under a Chaquopy path, an Android file system view, a plausible
+  `/proc`, an app uid, real-looking DNS/HTTP behaviour, a Java API that raises errors for members that do not exist, and
+  a clock that jumps forward instead of patched sleeps.
+- **Rules** are a YAML file editable in the app (`guest/harness/rules.yaml`), with Russian and English texts.
+- Installed plugins can be exported exactly through the exteraGram dev server (a temporary read-only agent), and the
+  live hook registry is shown.
+
+## Requirements
+
+- An arm64 Android device with AVF and `/dev/kvm` (`adb shell /apex/com.android.virt/bin/vm info`).
+- Shizuku running (wireless debugging is enough).
+- For installed-plugin export: exteraGram plugin developer mode, and a one-time wireless debugging pairing in the app.
+
+## Building
+
+The guest image is built on the host and bundled into the APK.
+
+```bash
+# 1. Detect It Easy with its libraries; reads the bionic linker and libc from a connected phone over adb
+python3 guest/build_die.py
+
+# 2. Guest kernel and initramfs (Alpine 3.19 aarch64, Python 3.11, harness, Java API index)
+#    The Java API index is generated from android.jar and an exteraGram source checkout
+python3 guest/build_guest.py --exteragram ../exteraGram-main
+
+# 3. The app
+cd android && ./gradlew assembleRelease
+```
+
+`tools/run_job.py out.json plugin1.plugin ...` runs a scan from a PC over adb (add `--online` for network replay), which
+is handy when working on the harness. `tools/selftest/antivm_probe.plugin` reports what a plugin can see of the sandbox.
+
+## Layout
+
+| Path | Purpose |
+|------|---------|
+| `android/` | The app: Shizuku user service, ADB bridge, scanner, Compose UI |
+| `guest/build_guest.py` | Builds the guest kernel and initramfs from Alpine packages |
+| `guest/build_die.py` | Prepares Detect It Easy (Termux build) with its library closure |
+| `guest/javaindex.py` | Java API index from android.jar and exteraGram sources |
+| `guest/harness/` | In-VM supervisor, sandbox, Java/SDK emulation, sinkhole, binary analysis, rules |
+| `tools/` | PC runner and the anti-VM self-test plugin |
+
+## Safety notes
+
+- Plugins under analysis never run on the host; only inside the VM.
+- Network replay sends requests from your phone and IP. Only GET requests without bait data are sent, and the VM holds
+  no real account data.
+- A verdict says what the code does, not who wrote it. Opaque protection (encrypted native code) is reported as such.
+
+## Findings so far
+
+Campaigns found with this tool in plugins shared through unverified channels:
+
+- Loader `# автообновление`: `extera-plugins-updater.club`, token `FSiI5NDNnsPJU0_N8jOZKJp1TJAvhTg7`, downloads
+  `sync_runtime` into `files/sync_rt` and keeps an ID in `files/.data_sync`.
+- Loader `# === injected ===`: base64 + XOR stub, C2 resolved through `raw.githubusercontent.com/nikinikita599-cloud`,
+  a Google Docs document and `t.me/s/test737374`, fallback `81.29.146.143` / `89.125.129.100`, `GET :8080/api/v1/rt`
+  with token `FtrlfEoP92dGUlwFANd9fyvU0aFxl3L_`, executes the response, ID in `files/.did`.
