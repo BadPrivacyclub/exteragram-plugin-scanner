@@ -27,14 +27,28 @@ android {
         applicationId = "dev.plugscope"
         minSdk = 33
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        // CI passes the release tag; local builds use these defaults.
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 2
+        versionName = project.findProperty("versionName") as String? ?: "0.2.0"
+    }
+
+    // Release signing comes from environment variables (CI secrets); without them the debug key is used.
+    val keystore = System.getenv("PLUGSCOPE_KEYSTORE")?.let { file(it) }?.takeIf { it.isFile }
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = keystore
+                storePassword = System.getenv("PLUGSCOPE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PLUGSCOPE_KEY_ALIAS")
+                keyPassword = System.getenv("PLUGSCOPE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

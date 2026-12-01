@@ -43,7 +43,7 @@ Framework.
 Образ гостя собирается на ПК и упаковывается в APK.
 
 ```bash
-# 1. Detect It Easy с библиотеками; bionic-линкер и libc берутся с подключенного телефона через adb
+# 1. Detect It Easy с библиотеками Termux (bionic телефона приложение добавляет само во время проверки)
 python3 guest/build_die.py
 
 # 2. Ядро и initramfs гостя (Alpine 3.19 aarch64, Python 3.11, harness, индекс Java API)
@@ -53,6 +53,11 @@ python3 guest/build_guest.py --exteragram ../exteraGram-main
 # 3. Приложение
 cd android && ./gradlew assembleRelease
 ```
+
+Релизы собирает GitHub Actions (`.github/workflows/release.yml`) на каждый запушенный тег `v*`. Чтобы подпись APK не
+менялась между релизами, добавьте секреты репозитория `PLUGSCOPE_KEYSTORE_B64` (keystore в base64),
+`PLUGSCOPE_KEYSTORE_PASSWORD`, `PLUGSCOPE_KEY_ALIAS` и `PLUGSCOPE_KEY_PASSWORD`; без них каждая сборка подписывается
+временным debug-ключом.
 
 `tools/run_job.py out.json plugin1.plugin ...` запускает проверку с ПК через adb (с `--online` включается сетевой
 replay). `tools/selftest/antivm_probe.plugin` показывает, что плагин способен увидеть из песочницы.

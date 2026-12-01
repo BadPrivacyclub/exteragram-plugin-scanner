@@ -20,6 +20,15 @@ from build_guest import Cpio  # noqa: E402
 
 ADB = os.path.join(os.environ["LOCALAPPDATA"], "Android", "Sdk", "platform-tools", "adb.exe")
 REMOTE = "/data/local/tmp/plugscope"
+BIONIC_FILES = [
+    ("/apex/com.android.runtime/bin/linker64", "system/bin/linker64"),
+    ("/apex/com.android.runtime/lib64/bionic/libc.so", "system/lib64/libc.so"),
+    ("/apex/com.android.runtime/lib64/bionic/libm.so", "system/lib64/libm.so"),
+    ("/apex/com.android.runtime/lib64/bionic/libdl.so", "system/lib64/libdl.so"),
+    ("/system/lib64/ld-android.so", "system/lib64/ld-android.so"),
+    ("/system/lib64/liblog.so", "system/lib64/liblog.so"),
+    ("/system/lib64/libz.so", "system/lib64/libz.so"),
+]
 
 
 def adb(*args, check=True, **kwargs):
@@ -41,6 +50,11 @@ def build_job(plugins, nonce, budget, rules_file=None, diagnose=None, cache=None
     cpio.add_file("job/config.json", json.dumps(config).encode())
     if rules_file:
         cpio.add_file("job/rules.yaml", Path(rules_file).read_bytes())
+    # The app appends the phone's bionic runtime for Detect It Easy; do the same here.
+    for source, target in BIONIC_FILES:
+        data = adb("exec-out", "cat", source, check=False).stdout
+        if data.startswith(b"ELF"):
+            cpio.add(target, 0o100755 if target.endswith("linker64") else 0o100644, data)
     return gzip.compress(cpio.serialize(), mtime=0)
 
 

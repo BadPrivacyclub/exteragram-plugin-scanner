@@ -1,8 +1,9 @@
 """Prepares Detect It Easy (diec, Termux build) and the libraries it needs for the guest.
 
-diec is an Android (bionic) executable. The guest runs it with the bionic linker and libc taken
-from the build phone over adb, plus the Termux libraries reached through DT_NEEDED. The result is
-written to guest/build/die/ and packed into the initramfs by build_guest.py.
+diec is an Android (bionic) executable. The guest runs it with the Termux libraries reached through
+DT_NEEDED, bundled here, and with the bionic linker and libc of the device the scan runs on, which
+the app appends to every job (see PlugScopeService.bionicImage). The result is written to
+guest/build/die/ and packed into the initramfs by build_guest.py.
 """
 
 import gzip
@@ -12,7 +13,6 @@ import os
 import posixpath
 import re
 import struct
-import subprocess
 import sys
 import tarfile
 import urllib.request
@@ -33,15 +33,6 @@ INDEXES = {
 PREFIX = "data/data/com.termux/files/usr/lib/"
 # Provided by the device's bionic, copied separately.
 SYSTEM_LIBS = {"libc.so", "libm.so", "libdl.so", "liblog.so", "ld-android.so", "libz.so", "libandroid.so"}
-DEVICE_FILES = {
-    "/apex/com.android.runtime/bin/linker64": "system/bin/linker64",
-    "/apex/com.android.runtime/lib64/bionic/libc.so": "system/lib64/libc.so",
-    "/apex/com.android.runtime/lib64/bionic/libm.so": "system/lib64/libm.so",
-    "/apex/com.android.runtime/lib64/bionic/libdl.so": "system/lib64/libdl.so",
-    "/system/lib64/ld-android.so": "system/lib64/ld-android.so",
-    "/system/lib64/liblog.so": "system/lib64/liblog.so",
-    "/system/lib64/libz.so": "system/lib64/libz.so",
-}
 
 
 def fetch(url, name):
@@ -175,13 +166,6 @@ def main():
         print("warning: unresolved libraries:", " ".join(unresolved), file=sys.stderr)
     for name in sorted(wanted & set(lib_index)):
         out_files[f"opt/die/lib/{name}"] = lib_index[name]
-
-    adb = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk", "platform-tools", "adb.exe")
-    for remote, local in DEVICE_FILES.items():
-        result = subprocess.run([adb, "exec-out", "cat", remote], capture_output=True)
-        if result.returncode or not result.stdout.startswith(b"\x7fELF"):
-            raise SystemExit(f"cannot read {remote} from the phone")
-        out_files[local] = result.stdout
 
     for rel, content in out_files.items():
         path = OUT / rel

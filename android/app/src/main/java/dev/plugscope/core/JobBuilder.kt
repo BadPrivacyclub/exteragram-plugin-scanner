@@ -57,12 +57,13 @@ class JobBuilder(private val nonce: String) {
     fun toByteArray(): ByteArray = ByteArrayOutputStream().also { writeTo(it) }.toByteArray()
 }
 
-private class CpioWriter(private val out: OutputStream) {
+/** newc cpio writer; the shell service uses it too for the bionic runtime fragment. */
+class CpioWriter(private val out: OutputStream) {
     private var inode = 0x7000
 
     fun directory(path: String) = entry(path, 0x41ED, ByteArray(0))
 
-    fun file(path: String, data: ByteArray) = entry(path, 0x81A4, data)
+    fun file(path: String, data: ByteArray, mode: Int = 0x81A4) = entry(path, mode, data)
 
     fun trailer() = entry("TRAILER!!!", 0, ByteArray(0), number = 0)
 

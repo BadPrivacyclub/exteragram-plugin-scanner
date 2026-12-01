@@ -83,6 +83,7 @@ class PlugScopeService : IPlugScopeService.Stub() {
         val image = File(dir, "run.img")
         FileOutputStream(image).use { out ->
             FileInputStream(File(dir, "initrd.img")).use { it.copyTo(out, BUFFER) }
+            FileInputStream(bionicImage(dir)).use { it.copyTo(out, BUFFER) }
             ParcelFileDescriptor.AutoCloseInputStream(job).use { it.copyTo(out, BUFFER) }
         }
         val config = JSONObject()
@@ -120,6 +121,30 @@ class PlugScopeService : IPlugScopeService.Stub() {
             vmProcess = null
             image.delete()
         }
+    }
+
+    /**
+     * The device's own bionic linker and libc as an initramfs fragment, so Detect It Easy (an Android
+     * build) runs in the guest exactly as it would on this phone. Rebuilt when the system is updated.
+     */
+    private fun bionicImage(dir: File): File {
+        val image = File(dir, "bionic.cpio.gz")
+        val stamp = File(dir, "bionic.stamp")
+        val fingerprint = android.os.Build.FINGERPRINT
+        if (image.isFile && stamp.isFile && stamp.readText() == fingerprint) return image
+        FileOutputStream(image).use { file ->
+            java.util.zip.GZIPOutputStream(file).use { gz ->
+                val writer = dev.plugscope.core.CpioWriter(gz)
+                for (path in listOf("system", "system/bin", "system/lib64")) writer.directory(path)
+                for ((source, target) in BIONIC_FILES) {
+                    val data = File(source).takeIf { it.canRead() }?.readBytes() ?: continue
+                    writer.file(target, data, if (target.endsWith("linker64")) 0x81ED else 0x81A4)
+                }
+                writer.trailer()
+            }
+        }
+        stamp.writeText(fingerprint)
+        return image
     }
 
     override fun cancelJob() {
@@ -231,5 +256,14 @@ class PlugScopeService : IPlugScopeService.Stub() {
         )
         private val SKIP_DIRS = setOf("cache", "plugscope_export", ".thumbnails", "exteraGram Video", "exteraGram Images", "exteraGram Audio")
         private val READ_ROOTS = listOf("/storage/emulated/0/", "/sdcard/", WORK_DIR)
+        private val BIONIC_FILES = listOf(
+            "/apex/com.android.runtime/bin/linker64" to "system/bin/linker64",
+            "/apex/com.android.runtime/lib64/bionic/libc.so" to "system/lib64/libc.so",
+            "/apex/com.android.runtime/lib64/bionic/libm.so" to "system/lib64/libm.so",
+            "/apex/com.android.runtime/lib64/bionic/libdl.so" to "system/lib64/libdl.so",
+            "/system/lib64/ld-android.so" to "system/lib64/ld-android.so",
+            "/system/lib64/liblog.so" to "system/lib64/liblog.so",
+            "/system/lib64/libz.so" to "system/lib64/libz.so",
+        )
     }
 }

@@ -60,6 +60,8 @@ def run_die(path):
     """Detect It Easy detections for a file, as a list of 'type: name version (info)' strings."""
     if not os.path.isfile(f"{DIE_DIR}/diec"):
         return None, "diec is not available"
+    if not os.path.isfile("/system/bin/linker64"):
+        return None, "bionic runtime was not supplied with the job"
     env = {"LD_LIBRARY_PATH": f"{DIE_DIR}/lib:/system/lib64", "HOME": "/tmp", "TZ": "UTC"}
     try:
         result = subprocess.run([f"{DIE_DIR}/diec", "-j", "-d", "-u", "-D", f"{DIE_DIR}/db", path],

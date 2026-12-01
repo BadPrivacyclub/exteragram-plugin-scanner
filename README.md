@@ -41,7 +41,7 @@ Virtualization Framework permissions.
 The guest image is built on the host and bundled into the APK.
 
 ```bash
-# 1. Detect It Easy with its libraries; reads the bionic linker and libc from a connected phone over adb
+# 1. Detect It Easy with its Termux libraries (the app adds the phone's own bionic runtime at scan time)
 python3 guest/build_die.py
 
 # 2. Guest kernel and initramfs (Alpine 3.19 aarch64, Python 3.11, harness, Java API index)
@@ -51,6 +51,11 @@ python3 guest/build_guest.py --exteragram ../exteraGram-main
 # 3. The app
 cd android && ./gradlew assembleRelease
 ```
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) for every pushed `v*` tag. For a stable APK
+signature across releases add the repository secrets `PLUGSCOPE_KEYSTORE_B64` (base64 of a keystore),
+`PLUGSCOPE_KEYSTORE_PASSWORD`, `PLUGSCOPE_KEY_ALIAS` and `PLUGSCOPE_KEY_PASSWORD`; without them each build is signed
+with a temporary debug key.
 
 `tools/run_job.py out.json plugin1.plugin ...` runs a scan from a PC over adb (add `--online` for network replay), which
 is handy when working on the harness. `tools/selftest/antivm_probe.plugin` reports what a plugin can see of the sandbox.
