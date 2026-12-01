@@ -336,6 +336,56 @@ def parse_strace(path):
     return dedup[:400], counts
 
 
+def demote_app():
+    """preexec_fn for helper processes that must look like the app: app uid, no groups, resource limits."""
+    os.setgroups([])
+    os.setgid(APP_UID)
+    os.setuid(APP_UID)
+    child_limits()
+
+
+CLASS_NAME = re.compile(r"^[A-Za-z_][\w$]*(\.[A-Za-z_][\w$]*){2,}$")
+
+
+def used_classes(events):
+    """Java classes the plugin looked up, instantiated or loaded through a class loader."""
+    out = []
+    for e in events:
+        kind, target = e.get("kind"), e.get("target")
+        names = []
+        if kind == "java.reflect" and e.get("op") in ("forName", "find_class"):
+            names.append(str(target))
+        elif kind == "java.new":
+            names.append(str(target))
+        elif kind == "java.call" and isinstance(target, str) and target.endswith("loadClass") and e.get("args"):
+            names.append(str(e["args"][0]))
+        for name in names:
+            name = name.strip().strip("'\"")
+            if CLASS_NAME.match(name) and name not in out:
+                out.append(name)
+    return out[:200]
+
+
+def provenance(report):
+    """Flat tree of everything the plugin carried, decoded, downloaded or unpacked, for the report view."""
+    nodes = [{"id": "plugin", "parent": None, "kind": "plugin", "label": report.get("file_name"), "how": "package"}]
+    for code in report.get("recovered_code") or []:
+        nodes.append({"id": f"code:{code['sha'][:12]}", "parent": "plugin", "kind": "python",
+                      "label": code.get("filename") or code.get("site") or "compiled code",
+                      "how": "remote" if code.get("remote") else "decoded", "pass": code.get("pass")})
+    for b in report.get("binaries") or []:
+        flags = []
+        if b.get("native", {}).get("decrypted"):
+            flags.append("decrypted_in_memory")
+        if any("packer" in m.get("tags", []) or "protector" in m.get("tags", []) for m in b.get("apkid") or []):
+            flags.append("packed")
+        if (b.get("dex") or {}).get("behaviours"):
+            flags.append("behaviours")
+        nodes.append({"id": b["id"], "parent": b.get("parent") or "plugin", "kind": b["kind"], "label": b["label"],
+                      "how": b["origin"], "size": b["size"], "flags": flags})
+    return nodes
+
+
 def child_limits():
     resource.setrlimit(resource.RLIMIT_AS, (1536 * 1024 * 1024, 1536 * 1024 * 1024))
     resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024 * 1024, 64 * 1024 * 1024))
@@ -746,9 +796,20 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
     dex_reports, dex_events = collect_dex(events, facts)
     report["dex"] = dex_reports
     events += dex_events
-    bin_reports, bin_events = binscan.analyse_artifacts(artifacts, WORK, use_die=config.get("die", True))
+    sink.reset(honey, known_names, module_names, source_paths)
+    bin_reports, bin_events = binscan.analyse_artifacts(artifacts, WORK, use_die=config.get("die", True),
+                                                        used_classes=used_classes(events), demote=demote_app,
+                                                        native=config.get("native", True))
     report["binaries"] = bin_reports
     events += bin_events
+    records, queries = sink.take()
+    if records or queries:
+        derived, net = network_events(records, queries, [], passes + 1)
+        for item in derived + net:
+            item["stage"] = "native"
+        events += derived
+        network += net
+        all_records += records
     report["fetch_requests"] = fetch_requests(all_records, sink)
     tag_own_paths(events, info["id"])
     findings = rules.Evaluator(rule_set, facts, events).run()
@@ -768,6 +829,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
         "timeline": [{k: v for k, v in e.items() if k not in ("source", "origin")} for e in events if "phase" in e][:600],
         "recovered_code": recovered_code(events),
     })
+    report["provenance"] = provenance(report)
     return report
 
 

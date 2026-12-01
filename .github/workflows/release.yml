@@ -53,12 +53,20 @@ jobs:
       - name: Package cache
         uses: actions/cache@v4
         with:
-          path: guest/build/cache*
-          key: guest-packages-${{ hashFiles('guest/build_guest.py', 'guest/build_die.py') }}
+          path: |
+            guest/build/cache*
+            guest/build/src/*.tar.gz
+          key: guest-packages-${{ hashFiles('guest/build_guest.py', 'guest/build_die.py', 'guest/build_native.py') }}
           restore-keys: guest-packages-
 
       - name: Detect It Easy
         run: python guest/build_die.py
+
+      # yara with the dex module, the native library runner and the APKiD rules; the runner image ships the NDK.
+      - name: Native tools
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          python guest/build_native.py
 
       - name: Guest image
         run: >
@@ -98,7 +106,9 @@ jobs:
             echo
             echo "- Plugins run in a KVM virtual machine on the phone, started through Shizuku (no root)."
             echo "- Emulated exteraGram with bait data, network sinkhole with TLS interception, remote code detection."
-            echo "- DEX and native library analysis with Detect It Easy inside the VM."
+            echo "- DEX analysis with androguard: behaviour per method, decrypted strings, decompiled classes."
+            echo "- Native libraries run in the VM with a fake JNI environment; code decrypted in memory is recovered."
+            echo "- Detect It Easy and APKiD for packers, protectors and obfuscators."
             echo "- Optional network replay, anti-VM hardening, YAML rules, English and Russian UI."
             echo
             echo "Requirements: arm64 device with Android Virtualization Framework and /dev/kvm, Shizuku."

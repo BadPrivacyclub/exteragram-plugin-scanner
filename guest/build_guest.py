@@ -26,7 +26,20 @@ ROOT_PACKAGES = (
     "python3", "py3-requests", "py3-cryptography", "py3-yaml", "strace",
     "py3-packaging", "py3-beautifulsoup4", "py3-lxml", "py3-pillow",
     "iptables", "iptables-legacy", "iproute2", "tzdata",
+    # androguard runtime dependencies available as Alpine packages
+    "py3-loguru", "py3-colorama", "py3-asn1crypto",
 )
+# Pure-Python packages from PyPI: (name, version, file suffix). Alpine's py3-networkx would pull in
+# matplotlib, numpy, pandas and scipy, and androguard is not packaged for Alpine 3.19.
+PYPI_PACKAGES = (
+    ("androguard", "4.1.4", "py3-none-any.whl"),
+    ("networkx", "3.2.1", "py3-none-any.whl"),
+    ("apkInspector", "1.3.7", "py3-none-any.whl"),
+    ("mutf8", "1.1.0", ".tar.gz"),
+)
+PYPI_SKIP = ("androguard/ui/", "androguard/pentest/", "androguard/cli/", "apkInspectorCLI/",
+             "networkx/generators/atlas.dat")
+SITE_PACKAGES = "usr/lib/python3.11/site-packages"
 KERNEL_PACKAGE = "linux-virt"
 SKIP_PREFIXES = ("usr/include/", "usr/share/man/", "usr/share/doc/", "usr/lib/python3.11/test/",
                  "usr/lib/python3.11/idlelib/", "usr/lib/python3.11/tkinter/", "usr/lib/python3.11/ensurepip/")
@@ -49,6 +62,38 @@ def fetch(url, cache_dir):
             if attempt == 3:
                 raise RuntimeError(f"download failed: {url}: {e}")
             time.sleep(2 * (attempt + 1))
+
+
+def fetch_pypi(name, version, suffix, cache):
+    """Downloads one release file listed by the PyPI JSON API and checks its sha256."""
+    import json
+    meta = json.loads(fetch(f"https://pypi.org/pypi/{name}/{version}/json", cache / "pypi" / f"{name}-{version}"))
+    entry = next(u for u in meta["urls"] if u["filename"].endswith(suffix))
+    data = fetch(entry["url"], cache / "pypi")
+    if hashlib.sha256(data).hexdigest() != entry["digests"]["sha256"]:
+        (cache / "pypi" / entry["filename"]).unlink()
+        raise RuntimeError(f"sha256 mismatch for {entry['filename']}")
+    return entry["filename"], data
+
+
+def add_pypi(cpio, cache):
+    import zipfile
+    for name, version, suffix in PYPI_PACKAGES:
+        filename, data = fetch_pypi(name, version, suffix, cache)
+        if filename.endswith(".whl"):
+            with zipfile.ZipFile(io.BytesIO(data)) as whl:
+                for info in whl.infolist():
+                    if info.is_dir() or ".dist-info/" in info.filename or info.filename.startswith(PYPI_SKIP):
+                        continue
+                    cpio.add_file(f"{SITE_PACKAGES}/{info.filename}", whl.read(info))
+        else:
+            # sdist: only the Python sources of the package, the optional C extension is not built.
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+                for member in tar.getmembers():
+                    parts = member.name.split("/")
+                    if member.isfile() and len(parts) >= 3 and parts[1] == name and parts[-1].endswith(".py"):
+                        cpio.add_file(f"{SITE_PACKAGES}/{'/'.join(parts[1:])}", tar.extractfile(member).read())
+        print(f"pypi: {filename}")
 
 
 def parse_index(data):
@@ -292,6 +337,16 @@ def main():
                 cpio.add_file(rel, path.read_bytes(), 0o755 if executable else 0o644)
     else:
         print("warning: build/die is missing, run build_die.py to include Detect It Easy", file=sys.stderr)
+    native_dir = HERE / "build" / "native"
+    if native_dir.is_dir():
+        for path in sorted(native_dir.rglob("*")):
+            if path.is_file():
+                rel = path.relative_to(native_dir).as_posix()
+                cpio.add_file(rel, path.read_bytes(), 0o755 if rel.startswith("opt/plugscope-bin/") else 0o644)
+    else:
+        print("warning: build/native is missing, run build_native.py to include yara, APKiD and the native runner",
+              file=sys.stderr)
+    add_pypi(cpio, cache)
     index_path = HERE / "build" / "java_index.json.gz"
     sys.path.insert(0, str(HERE))
     import javaindex

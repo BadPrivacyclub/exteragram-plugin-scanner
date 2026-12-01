@@ -19,8 +19,14 @@ import zipfile
 from collections import Counter
 
 import dexparse
+import dexscan
+import nativerun
 
 DIE_DIR = "/opt/die"
+YARA = "/opt/plugscope-bin/yara"
+YARAC = "/opt/plugscope-bin/yarac"
+APKID_RULES = "/opt/apkid/rules"
+_yara_state = {}
 URL_RE = re.compile(rb"(?:https?|wss?)://[\x21-\x7e]{4,200}")
 IP_RE = re.compile(rb"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?(?![\d.])")
 MAX_ARTIFACT = 48 * 1024 * 1024
@@ -88,6 +94,54 @@ def run_die(path):
     return detects, None
 
 
+def compiled_rules(workdir):
+    """Compiles the APKiD rules once per job; returns (path, error)."""
+    if "path" in _yara_state or "error" in _yara_state:
+        return _yara_state.get("path"), _yara_state.get("error")
+    if not (os.path.isfile(YARAC) and os.path.isdir(APKID_RULES)):
+        _yara_state["error"] = "yara or APKiD rules are not available"
+        return None, _yara_state["error"]
+    sources = []
+    for group in ("dex", "elf"):
+        folder = os.path.join(APKID_RULES, group)
+        for name in sorted(os.listdir(folder)):
+            if name.endswith(".yara") and name != "common.yara":
+                sources.append(f"{group}_{name[:-5]}:{os.path.join(folder, name)}")
+    target = os.path.join(workdir, "apkid.yarc")
+    result = subprocess.run([YARAC, "-w"] + sources + [target], capture_output=True, text=True, timeout=120)
+    if result.returncode != 0 or not os.path.isfile(target):
+        _yara_state["error"] = (result.stderr or result.stdout or "yarac failed").strip()[-400:]
+        return None, _yara_state["error"]
+    _yara_state["path"] = target
+    return target, None
+
+
+YARA_LINE = re.compile(r"^(\S+) \[([^\]]*)\] \[(.*)\] (/\S+)$")
+META_FIELD = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
+
+
+def run_yara(path, workdir):
+    """APKiD matches for a file: [{rule, namespace, tags, description}]."""
+    rules_path, error = compiled_rules(workdir)
+    if rules_path is None:
+        return None, error
+    try:
+        result = subprocess.run([YARA, "-C", "-w", "-e", "-g", "-m", "-a", "30", rules_path, path],
+                                capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    matches = []
+    for line in result.stdout.splitlines():
+        m = YARA_LINE.match(line.strip())
+        if not m:
+            continue
+        namespace, _, rule = m.group(1).rpartition(":")
+        meta = dict(META_FIELD.findall(m.group(3)))
+        matches.append({"rule": rule, "namespace": namespace, "tags": [t for t in m.group(2).split(",") if t],
+                        "description": meta.get("description") or rule})
+    return matches, (result.stderr.strip()[-300:] or None) if result.returncode else None
+
+
 class Elf:
     """Minimal ELF64/ELF32 little-endian reader: sections, dynamic table and dynamic symbols."""
 
@@ -120,6 +174,10 @@ class Elf:
             return ""
         end = self.data.find(b"\0", offset)
         return self.data[offset:end if end >= 0 else offset + 256].decode("utf-8", "replace")
+
+    @property
+    def elf_type(self):
+        return struct.unpack_from("<H", self.data, 16)[0]
 
     @property
     def arch(self):
@@ -188,8 +246,18 @@ def analyse_elf(data):
     }
 
 
-def analyse_dex(data):
+def analyse_dex(data, used_classes=()):
+    deep = None
+    try:
+        deep = dexscan.analyse(data, used_classes, dexparse.FRAMEWORK_PREFIXES)
+    except Exception as e:
+        deep = ({"engine_error": f"{type(e).__name__}: {e}"[:300]}, [])
     info, events = dexparse.summarize(data, "")
+    if deep is not None:
+        info.update(deep[0])
+        events = [e for e in events if e["kind"] != "dex.string"] + deep[1]
+    elif not dexscan.AVAILABLE:
+        info["engine_error"] = getattr(dexscan, "IMPORT_ERROR", "androguard unavailable")[:300]
     try:
         parsed = dexparse.parse(data)
     except Exception:
@@ -226,12 +294,30 @@ def archive_members(data, limit=200):
     return out
 
 
-def analyse_artifacts(candidates, workdir, use_die=True):
-    """candidates: [(label, origin, bytes)]. Returns (reports, events)."""
+def library_name(label):
+    return os.path.basename(label.split("#")[0].split("!")[-1].split(":")[-1])
+
+
+def analyse_artifacts(candidates, workdir, use_die=True, used_classes=(), demote=None, native=True):
+    """candidates: [(label, origin, bytes[, parent label])]. Returns (reports, events).
+
+    Archives are unpacked, every DEX/ELF gets Detect It Easy and APKiD, DEX files the androguard
+    analysis, arm64 libraries a run in the native runner; what the runner recovers from memory is
+    queued as child artifacts, so the reports form a tree through their "parent" field.
+    """
     reports, events, seen = [], [], set()
-    queue = list(candidates)
-    while queue and len(reports) < 40:
-        label, origin, data = queue.pop(0)
+    queue = [tuple(c) + (None,) * (4 - len(c)) for c in candidates]
+    siblings = {}
+    for label, _origin, data, _parent in queue:
+        if data[:4] == b"\x7fELF":
+            siblings.setdefault(library_name(label), data)
+        elif data[:2] == b"PK":
+            for name, content in archive_members(data):
+                if content[:4] == b"\x7fELF" and "arm64" in name:
+                    siblings.setdefault(os.path.basename(name), content)
+    label_ids = {}
+    while queue and len(reports) < 48:
+        label, origin, data, parent = queue.pop(0)
         kind = kind_of(data)
         if kind is None or len(data) > MAX_ARTIFACT:
             continue
@@ -239,32 +325,49 @@ def analyse_artifacts(candidates, workdir, use_die=True):
         if digest in seen:
             continue
         seen.add(digest)
-        report = {"label": label, "origin": origin, "kind": kind, "sha256": digest, "size": len(data),
+        label_ids[label] = digest[:12]
+        report = {"id": digest[:12], "label": label, "origin": origin, "parent": label_ids.get(parent),
+                  "parent_label": parent, "kind": kind, "sha256": digest, "size": len(data),
                   "entropy": round(entropy(data[:8 * 1024 * 1024]), 2)}
         if kind == "zip":
             members = archive_members(data)
             report["members"] = [m[0] for m in members][:60]
-            queue.extend((f"{label}!{name}", origin, content) for name, content in members)
+            queue.extend((f"{label}!{name}", "archive", content, label) for name, content in members)
         elif kind == "elf":
             try:
                 report["elf"] = analyse_elf(data)
             except (struct.error, IndexError, ValueError) as e:
                 report["elf_error"] = str(e)[:200]
         elif kind == "dex":
-            dex_info, dex_events = analyse_dex(data)
+            dex_info, dex_events = analyse_dex(data, used_classes)
             report["dex"] = dex_info
             for e in dex_events:
                 e["artifact"] = label
             events.extend(dex_events)
+        path = os.path.join(workdir, f"artifact_{digest[:16]}")
+        with open(path, "wb") as f:
+            f.write(data)
         if use_die:
-            path = os.path.join(workdir, f"artifact_{digest[:16]}")
-            with open(path, "wb") as f:
-                f.write(data)
             detects, error = run_die(path)
-            os.remove(path)
             report["die"] = detects
             if error:
                 report["die_error"] = error
+        matches, error = run_yara(path, workdir)
+        report["apkid"] = matches
+        if error:
+            report["apkid_error"] = error
+        os.remove(path)
+        elf = report.get("elf")
+        if (native and kind == "elf" and elf and elf["arch"] == "arm64" and not origin.startswith("memory_")
+                and Elf(data).elf_type == 3):
+            try:
+                native_report, native_events, children = nativerun.run(
+                    data, label, siblings, Elf, workdir, elf["jni_exports"], demote)
+            except Exception as e:
+                native_report, native_events, children = {"error": f"{type(e).__name__}: {e}"[:300]}, [], []
+            report["native"] = native_report
+            events.extend(native_events)
+            queue.extend(children)
         reports.append(report)
         events.extend(artifact_events(report))
     return reports, events
@@ -273,6 +376,9 @@ def analyse_artifacts(candidates, workdir, use_die=True):
 def artifact_events(report):
     label, kind = report["label"], report["kind"]
     out = [{"kind": "bin.artifact", "target": label, "type": kind, "origin": report["origin"], "entropy": report["entropy"]}]
+    for m in report.get("apkid") or []:
+        out.append({"kind": "bin.apkid", "target": m["description"], "rule": m["rule"], "tags": m["tags"],
+                    "artifact": label, "artifact_kind": kind})
     for d in report.get("die") or []:
         out.append({"kind": "bin.die", "target": d.get("string") or f"{d.get('type')}: {d.get('name')}",
                     "type": d.get("type"), "name": d.get("name"), "artifact": label, "artifact_kind": kind})

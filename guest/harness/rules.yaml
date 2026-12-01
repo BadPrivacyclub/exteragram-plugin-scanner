@@ -907,7 +907,185 @@ rules:
   - id: native_protection
     hidden: true
     match:
-      any: [die_protector, native_packed]
+      any: [die_protector, native_packed, apkid_packer, native_decrypted_in_memory]
+
+  # DEX behaviour (androguard), hidden strings, native runner, APKiD
+
+  - id: dex_exfil_telegram_data
+    title: Код DEX читает данные Telegram и выходит в сеть
+    title_en: DEX code reads Telegram data and uses the network
+    severity: critical
+    category: data
+    description: Метод (или вызываемые им методы) обращается к MessagesStorage, UserConfig, ConnectionsManager и открывает сетевое соединение.
+    description_en: A method (or the methods it calls) touches MessagesStorage, UserConfig or ConnectionsManager and opens a network connection.
+    match:
+      event: {kind: dex.behaviour, where: {target: '^exfil_telegram_data$'}}
+
+  - id: dex_telegram_database
+    title: Код DEX читает базу данных Telegram
+    title_en: DEX code reads the Telegram database
+    severity: high
+    category: data
+    match:
+      event: {kind: dex.behaviour, where: {target: '^(reads_telegram_database|reflective_telegram_access)$'}}
+
+  - id: dex_exfil_device
+    title: Код DEX отправляет файлы, контакты, буфер обмена или идентификаторы устройства
+    title_en: DEX code sends files, contacts, clipboard or device identifiers
+    severity: high
+    category: data
+    match:
+      event: {kind: dex.behaviour, where: {target: '^exfil_(files|device_id|contacts|clipboard|accounts|installed_apps)$'}}
+
+  - id: dex_loads_code
+    title: Код DEX скачивает или расшифровывает и загружает другой код
+    title_en: DEX code downloads or decodes and loads further code
+    severity: critical
+    category: code
+    match:
+      event: {kind: dex.behaviour, where: {target: '^(download_and_load_code|download_and_load_native|decode_and_load_code|drops_code_to_disk)$'}}
+
+  - id: dex_sends_messages
+    title: Код DEX отправляет сообщения от имени пользователя
+    title_en: DEX code sends messages on behalf of the user
+    severity: high
+    category: telegram
+    match:
+      event: {kind: dex.behaviour, where: {target: '^sends_messages$'}}
+
+  - id: dex_risky_capabilities
+    title: Код DEX выполняет команды, читает SMS, ставит хуки или рисует поверх экрана
+    title_en: DEX code runs commands, reads SMS, hooks methods or draws overlays
+    severity: medium
+    category: code
+    match:
+      event: {kind: dex.behaviour, where: {target: '^(shell_exec|reads_sms|hooks_methods|anti_debug|screen_overlay|records_camera_audio)$'}}
+
+  - id: dex_hidden_strings
+    title: В DEX найдены зашифрованные строки (расшифрованы)
+    title_en: Encrypted strings found in DEX (decrypted)
+    severity: medium
+    category: stealth
+    description: Строки собираются методом-дешифратором во время работы; PlugScope выполнил дешифраторы и показывает результат.
+    description_en: Strings are assembled by a decryptor method at runtime; PlugScope ran the decryptors and shows the result.
+    match:
+      event: {kind: dex.decrypted, min_count: 2}
+
+  - id: dex_hidden_telegram_names
+    title: Скрытые строки DEX ссылаются на внутренние классы Telegram или адреса в сети
+    title_en: Hidden DEX strings refer to Telegram internals or network addresses
+    severity: high
+    category: stealth
+    match:
+      event: {kind: dex.decrypted, where: {target: '(?i)org\.telegram|tgnet|MessagesStorage|UserConfig|https?://|\b\d{1,3}(\.\d{1,3}){3}\b'}}
+
+  - id: plugin_uses_risky_dex_class
+    title: Плагин вызывает класс из DEX, который работает с данными или сетью
+    title_en: The plugin calls a DEX class that handles data or the network
+    severity: high
+    category: code
+    match:
+      event: {kind: dex.used_class, where: {categories: 'telegram_data|network|dynamic_code|native|exec|file_read'}}
+
+  - id: apkid_packer
+    title: APKiD нашел упаковщик или протектор
+    title_en: APKiD found a packer or protector
+    severity: high
+    category: code
+    match:
+      event: {kind: bin.apkid, where: {tags: 'packer|protector'}}
+
+  - id: apkid_obfuscator
+    title: APKiD нашел обфускатор
+    title_en: APKiD found an obfuscator
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: bin.apkid, where: {tags: 'obfuscator'}}
+
+  - id: apkid_anti_analysis
+    title: APKiD нашел проверки эмулятора или отладчика
+    title_en: APKiD found emulator or debugger checks
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: bin.apkid, where: {tags: 'anti_vm|anti_debug|anti_disassembly'}}
+
+  - id: apkid_info
+    title: Сведения APKiD о компиляторе и сборке
+    title_en: APKiD information about compiler and build
+    severity: info
+    category: code
+    match:
+      event: {kind: bin.apkid}
+
+  - id: native_decrypted_in_memory
+    title: Нативная библиотека расшифровала свой код в памяти
+    title_en: Native library decrypted its own code in memory
+    severity: critical
+    category: stealth
+    description: После конструкторов или JNI_OnLoad байты библиотеки в памяти отличаются от файла вне таблиц релокаций. Расшифрованный образ проанализирован отдельно.
+    description_en: After the constructors or JNI_OnLoad the library's bytes in memory differ from the file outside relocation targets. The decrypted image was analysed separately.
+    match:
+      event: {kind: native.decrypted}
+
+  - id: native_memory_code
+    title: Нативная библиотека создала исполняемую память или загрузила код из памяти
+    title_en: Native library created executable memory or loaded code from memory
+    severity: high
+    category: code
+    match:
+      event: {kind: [native.anon_exec, native.blob]}
+
+  - id: native_telegram_access
+    title: Нативный код обращается к классам Telegram через JNI
+    title_en: Native code accesses Telegram classes through JNI
+    severity: high
+    category: data
+    match:
+      event: {kind: [native.find_class, native.method], where: {target: '(?i)org/telegram|tgnet|exteragram'}}
+
+  - id: native_registers_methods
+    title: Нативная библиотека регистрирует методы через RegisterNatives
+    title_en: Native library registers methods through RegisterNatives
+    severity: low
+    category: code
+    description: Скрытая регистрация методов вместо экспорта Java_* затрудняет анализ.
+    description_en: Registering methods at runtime instead of exporting Java_* symbols makes analysis harder.
+    match:
+      event: {kind: native.register}
+
+  - id: native_anti_debug
+    title: Нативный код проверяет отладку или окружение
+    title_en: Native code checks for debugging or the environment
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: native.syscall, where: {target: '^(ptrace|inotify_add_watch)|/proc/self/status|/proc/\d+/|frida|TracerPid'}}
+
+  - id: native_connects
+    title: Нативный код устанавливает сетевые соединения
+    title_en: Native code opens network connections
+    severity: high
+    category: network
+    match:
+      event: {kind: native.syscall, where: {target: '^connect .*(sin_port|sin6_port)'}}
+
+  - id: native_exec
+    title: Нативный код запускает процессы
+    title_en: Native code starts processes
+    severity: high
+    category: code
+    match:
+      event: {kind: native.syscall, where: {target: '^execve'}}
+
+  - id: native_load_failed
+    title: Нативную библиотеку не удалось загрузить в песочнице
+    title_en: The native library could not be loaded in the sandbox
+    severity: info
+    category: code
+    match:
+      event: {kind: native.load_failed}
 
   - id: downloads_binary
     title: Скачивает и сохраняет исполняемый код (DEX или ELF)
