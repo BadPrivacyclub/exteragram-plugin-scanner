@@ -33,6 +33,7 @@ sys.path.insert(0, HARNESS)
 import binscan  # noqa: E402
 import dexparse  # noqa: E402
 import netsink  # noqa: E402
+import obfuscation  # noqa: E402
 import rules  # noqa: E402
 import static  # noqa: E402
 
@@ -855,6 +856,14 @@ def analyse(index, entry, config, sink, rule_set, other_ids, catalog=None):
     sources = static.load_sources(info["path"])
     facts = static.StaticFacts(sources)
     report["static"] = facts.summary()
+    compiled = []
+    if os.path.isdir(info["path"]):
+        for root, _dirs, names in os.walk(info["path"]):
+            compiled += [(os.path.relpath(os.path.join(root, n), info["path"]), "") for n in names if n.endswith(".pyc")]
+    report["obfuscation"] = obfuscation.python(sources + compiled[:20])
+    obfuscation_events = [{"kind": "py.obfuscation", "target": o["family"] or o["technique"], "technique": o["technique"],
+                           "detail": o["detail"], "site": f"{o['file']}:{o['line']}" if o["line"] else o["file"]}
+                          for o in report["obfuscation"]]
     literals = [v for f in facts.files for v, _ in f.strings]
     known_names = {m.group(0).lower() for v in literals for m in DOMAIN_RE.finditer(v)}
     module_names = {os.path.basename(v) for v in literals if re.fullmatch(r"[\w./-]{1,80}\.py", v)}
@@ -868,7 +877,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids, catalog=None):
     report["missing_dependencies"] = missing_dependencies(imports, catalog)
     baseline = snapshot_files()
     passes = max(1, min(3, int(config.get("passes", 2))))
-    events, network, runs, all_records, artifacts = [], [], [], [], []
+    events, network, runs, all_records, artifacts = list(obfuscation_events), [], [], [], []
     sink.set_cache((config.get("network") or {}).get("cache") or {})
     for pass_no in range(1, passes + 1):
         stage(config, f"pass{pass_no}")

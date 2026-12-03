@@ -1015,7 +1015,8 @@ rules:
   - id: python_obfuscation
     hidden: true
     match:
-      any: [hidden_stage_loader, decode_then_exec, marshal_code, high_entropy_blob, dynamic_code_runtime]
+      any: [hidden_stage_loader, decode_then_exec, marshal_code, high_entropy_blob, dynamic_code_runtime, py_layered_exec,
+            py_known_obfuscator, py_junk_identifiers]
 
   - id: native_protection
     hidden: true
@@ -1078,17 +1079,6 @@ rules:
     category: code
     match:
       event: {kind: dex.behaviour, where: {target: '^(shell_exec|reads_sms|hooks_methods|anti_debug|screen_overlay|records_camera_audio)$'}}
-
-  - id: dex_hidden_strings
-    title: В DEX найдены зашифрованные строки (расшифрованы)
-    title_en: Encrypted strings found in DEX (decrypted)
-    kind: capability
-    severity: medium
-    category: stealth
-    description: Строки собираются методом-дешифратором во время работы; PlugScope выполнил дешифраторы и показывает результат.
-    description_en: Strings are assembled by a decryptor method at runtime; PlugScope ran the decryptors and shows the result.
-    match:
-      event: {kind: dex.decrypted, min_count: 2}
 
   - id: dex_hidden_telegram_names
     title: Скрытые строки DEX ссылаются на внутренние классы Telegram или адреса в сети
@@ -1210,6 +1200,91 @@ rules:
     category: code
     match:
       event: {kind: native.load_failed}
+
+  # Obfuscators (obfuscation.py)
+
+  - id: py_known_obfuscator
+    title: Python-код защищен известным обфускатором
+    title_en: Python code is protected by a known obfuscator
+    severity: medium
+    category: stealth
+    description: Найдена сигнатура обфускатора (PyArmor, Hyperion, BlankOBF, Kramer и подобных) или его баннер.
+    description_en: A signature or banner of an obfuscator (PyArmor, Hyperion, BlankOBF, Kramer and similar) was found.
+    match:
+      event: {kind: py.obfuscation, where: {technique: '^known_obfuscator$'}}
+
+  - id: py_layered_exec
+    title: Многослойная распаковка Python-кода перед exec
+    title_en: Python code is unpacked through several layers before exec
+    severity: high
+    category: stealth
+    description: exec/eval/compile получает результат нескольких вложенных декодирований (base64, zlib, marshal, разворот строки) или marshal.loads.
+    description_en: exec/eval/compile receives the result of several nested decoding steps (base64, zlib, marshal, reversed strings) or marshal.loads.
+    match:
+      event: {kind: py.obfuscation, where: {technique: '^(layered_exec|marshal_payload)$'}}
+
+  - id: py_trojan_source
+    title: Невидимые или управляющие символы в коде
+    title_en: Invisible or bidirectional control characters in code
+    severity: high
+    category: stealth
+    description: Символы направления текста или нулевой ширины вне строк заставляют код выглядеть иначе, чем он исполняется (Trojan Source).
+    description_en: Direction or zero-width characters outside strings make code read differently than it runs (Trojan Source).
+    match:
+      event: {kind: py.obfuscation, where: {technique: '^(trojan_source|invisible_identifier)$'}}
+
+  - id: py_junk_identifiers
+    title: Python-код с мусорными именами или в одну строку
+    title_en: Python code with junk identifiers or squeezed into one line
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: py.obfuscation, where: {technique: '^(junk_identifiers|one_liner|lambda_chain)$'}}
+
+  - id: py_string_api_hiding
+    title: Строки собираются из кодов символов, встроенные функции скрываются
+    title_en: Strings are assembled from character codes, builtins are hidden
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: py.obfuscation, where: {technique: '^(string_assembly|api_hiding)$'}}
+
+  - id: py_compiled
+    title: Модули поставляются только в байткоде
+    title_en: Modules are shipped only as bytecode
+    severity: low
+    category: stealth
+    match:
+      event: {kind: py.obfuscation, where: {technique: '^compiled_bytecode$'}}
+
+  - id: dex_obfuscator
+    title: Код DEX обработан обфускатором
+    title_en: DEX code is processed by an obfuscator
+    kind: capability
+    severity: medium
+    category: stealth
+    description: Словари имен, которые не может дать исходный код (IlIl, O0O0, ключевые слова Java), уплощение потока управления, рефлексия с расшифрованными именами или маркеры Allatori, StringFog, Paranoid, Obfuscapk.
+    description_en: Identifier dictionaries source code cannot produce (IlIl, O0O0, Java keywords), control flow flattening, reflection with decrypted names, or markers of Allatori, StringFog, Paranoid, Obfuscapk.
+    match:
+      event: {kind: dex.obfuscation, where: {technique: '^(known_obfuscator|identifier_dictionary|control_flow_flattening|reflection_hiding)$'}}
+
+  - id: dex_string_encryption
+    title: Строки в DEX зашифрованы (расшифрованы PlugScope)
+    title_en: Strings in the DEX are encrypted (decrypted by PlugScope)
+    kind: capability
+    severity: medium
+    category: stealth
+    match:
+      event: {kind: dex.obfuscation, where: {technique: '^string_encryption$'}}
+
+  - id: dex_minified
+    title: Код DEX минифицирован (R8/ProGuard)
+    title_en: DEX code is minified (R8/ProGuard)
+    kind: capability
+    severity: info
+    category: code
+    match:
+      event: {kind: dex.obfuscation, where: {technique: '^(minified|native_bridge)$'}}
 
   - id: downloads_binary
     title: Скачивает и сохраняет исполняемый код (DEX или ELF)

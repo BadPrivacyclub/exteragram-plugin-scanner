@@ -34,6 +34,13 @@ Virtualization Framework permissions.
   fake `JavaVM`/`JNIEnv`, logs JNI calls and `RegisterNatives`, stubs missing dependencies, and dumps memory after the
   constructors and `JNI_OnLoad`. Bytes that differ from the file outside relocation targets reveal code decrypted at
   load time; the recovered image is analysed again.
+- **Obfuscators**: Python (PyArmor, Hyperion, BlankOBF, Kramer and others by signature; layered exec/decode chains from
+  embedded payloads, marshal, junk identifiers, strings built from character codes, hidden builtins, Trojan Source
+  characters, bytecode-only modules) and DEX (identifier dictionaries source code cannot produce, string encryption,
+  control flow flattening, reflection with decrypted names, Allatori/StringFog/Paranoid/Obfuscapk markers), with plain
+  R8 minification kept apart.
+- **Plugin dependencies**: library plugins a plugin imports (ZwyLib and others) are sent with it and loaded first in the
+  sandbox; missing ones are reported.
 - **Packers and protectors**: Detect It Easy plus the [APKiD](https://github.com/rednaga/APKiD) rules on a yara build with
   the dex module.
 - **Artifact tree**: every binary and code stage records where it came from (embedded, archive member, downloaded,
@@ -106,6 +113,28 @@ The app uses the Roboto Flex and JetBrains Mono fonts (SIL Open Font License 1.1
 - Network replay sends requests from your phone and IP. Only GET requests without bait data are sent, and the VM holds
   no real account data.
 - A verdict says what the code does, not who wrote it. Opaque protection (encrypted native code) is reported as such.
+
+## Changelog
+
+### 1.0.1
+- Python and DEX obfuscator detection (see above); obfuscation is listed in the overview and per DEX file.
+- Fewer false positives: static "could do" findings stay at caution unless observed behaviour backs them up; update
+  checks and downloads from GitHub, cosmetic hooks on plugin screens and plugin data files no longer count as risky.
+- Plugins that import other plugins run with the real library in the VM.
+- Native runner works in the VM on the device, passes the library path to its methods and keeps the byte arrays they
+  return, so overlays decrypted by JNI code (Chimera NFT) are recovered and analysed.
+- Releases install over each other: stable signing key and versionCode derived from the version.
+
+### 1.0.0
+- Material 3 redesign: verdict summary with main reasons, findings linked to hosts and artifacts, network by host,
+  artifact tree, code viewer, comparison with the previous scan, HTML export, light/dark and brand colors.
+- DEX analysis with androguard (behaviour per method, decrypted strings, decompiled classes), native libraries run in
+  the VM under a fake JNI, yara with the dex module and APKiD rules, new icon.
+
+### 0.2.0
+- First release: plugins run in a KVM virtual machine through Shizuku, emulated exteraGram with bait data, network
+  sinkhole with TLS interception, Detect It Easy, optional network replay, anti-VM hardening, YAML rules, English and
+  Russian UI.
 
 ## Findings so far
 

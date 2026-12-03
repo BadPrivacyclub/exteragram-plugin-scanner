@@ -80,6 +80,7 @@ import dev.plugscope.core.BinaryInfo
 import dev.plugscope.core.DecompiledClass
 import dev.plugscope.core.Finding
 import dev.plugscope.core.NetworkEntry
+import dev.plugscope.core.ObfuscationHit
 import dev.plugscope.core.PluginReport
 import dev.plugscope.core.ProvNode
 import dev.plugscope.core.RecoveredCode
@@ -350,6 +351,12 @@ private fun OverviewTab(plugin: PluginReport, open: (PluginTab, String?) -> Unit
                         else -> ""
                     })
                 plugin.meta["description"]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        if (plugin.obfuscation.isNotEmpty()) item {
+            InfoCard {
+                Text(stringResource(R.string.obfuscation_title), style = MaterialTheme.typography.titleSmall)
+                ObfuscationList(plugin.obfuscation)
             }
         }
         if (plugin.missingDependencies.isNotEmpty()) item {
@@ -654,6 +661,10 @@ private fun BinaryDetails(binary: BinaryInfo, onOpenCode: (String) -> Unit) {
     }
     if (binary.kind == "dex") {
         binary.dexEngineError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        if (binary.obfuscation.isNotEmpty()) {
+            DetailTitle(stringResource(R.string.obfuscation_title))
+            ObfuscationList(binary.obfuscation)
+        }
         if (binary.behaviours.isNotEmpty()) {
             DetailTitle(stringResource(R.string.dex_behaviours))
             binary.behaviours.forEach { b ->
@@ -690,6 +701,41 @@ private fun BinaryDetails(binary: BinaryInfo, onOpenCode: (String) -> Unit) {
         DetailTitle(stringResource(R.string.archive_members))
         Mono(binary.members.joinToString("\n"), maxLines = 12)
     }
+}
+
+@Composable
+private fun ObfuscationList(hits: List<ObfuscationHit>) {
+    hits.forEach { hit ->
+        val strong = hit.technique in setOf("layered_exec", "marshal_payload", "trojan_source", "invisible_identifier", "known_obfuscator",
+            "identifier_dictionary", "control_flow_flattening", "reflection_hiding", "string_encryption")
+        Text("• " + obfuscationLabel(hit.technique) + (hit.family?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.bodyMedium,
+            color = if (strong) severityColor(Severity.HIGH, isDark) else MaterialTheme.colorScheme.onSurface)
+        Text(listOfNotNull(hit.detail.takeIf { it.isNotBlank() }, hit.file).joinToString(" · "), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun obfuscationLabel(technique: String): String {
+    val res = when (technique) {
+        "known_obfuscator" -> R.string.obf_known
+        "layered_exec" -> R.string.obf_layered
+        "marshal_payload" -> R.string.obf_marshal
+        "trojan_source" -> R.string.obf_trojan
+        "invisible_identifier" -> R.string.obf_invisible
+        "junk_identifiers", "identifier_dictionary" -> R.string.obf_names
+        "one_liner", "lambda_chain" -> R.string.obf_one_liner
+        "string_assembly" -> R.string.obf_strings
+        "api_hiding" -> R.string.obf_api
+        "compiled_bytecode" -> R.string.obf_bytecode
+        "string_encryption" -> R.string.obf_string_encryption
+        "control_flow_flattening" -> R.string.obf_flattening
+        "reflection_hiding" -> R.string.obf_reflection
+        "minified" -> R.string.obf_minified
+        "native_bridge" -> R.string.obf_native_bridge
+        else -> null
+    }
+    return res?.let { stringResource(it) } ?: technique
 }
 
 @Composable

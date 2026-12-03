@@ -79,6 +79,9 @@ data class RecoveredCode(val sha: String, val size: Int, val filename: String?, 
 
 data class Detection(val type: String, val name: String, val text: String)
 
+/** One obfuscation technique found in Python sources or in a DEX file. */
+data class ObfuscationHit(val technique: String, val family: String?, val detail: String, val file: String?)
+
 data class ApkidMatch(val rule: String, val description: String, val tags: List<String>)
 
 data class DexBehaviour(val id: String, val methods: List<String>, val evidence: List<String>)
@@ -139,6 +142,7 @@ data class BinaryInfo(
     val usedByPlugin: List<UsedClass> = emptyList(),
     val apiCategories: Map<String, Int> = emptyMap(),
     val dexEngineError: String? = null,
+    val obfuscation: List<ObfuscationHit> = emptyList(),
 )
 
 /** One node of the artifact tree: the plugin, decoded or downloaded code, and every binary derived from them. */
@@ -205,6 +209,7 @@ data class PluginReport(
     val passes: Int = 1,
     val dependencies: List<String> = emptyList(),
     val missingDependencies: List<String> = emptyList(),
+    val obfuscation: List<ObfuscationHit> = emptyList(),
 ) {
     val displayName: String get() = meta["name"]?.takeIf { it.isNotBlank() } ?: id ?: fileName
 }
@@ -286,8 +291,13 @@ data class ScanReport(
                 passes = sandbox.optInt("passes", 1),
                 dependencies = o.optJSONArray("dependencies").strings(),
                 missingDependencies = o.optJSONArray("missing_dependencies").strings(),
+                obfuscation = o.optJSONArray("obfuscation").objects().map(::parseObfuscation),
             )
         }
+
+        private fun parseObfuscation(o: JSONObject) = ObfuscationHit(
+            o.optString("technique"), o.optStringOrNull("family"), o.optString("detail"), o.optStringOrNull("file"),
+        )
 
         private fun parseNative(o: JSONObject?): NativeRun? {
             if (o == null) return null
@@ -354,6 +364,7 @@ data class ScanReport(
                 },
                 apiCategories = dex?.optJSONObject("api_categories")?.let { c -> c.keys().asSequence().associateWith { c.optInt(it) } } ?: emptyMap(),
                 dexEngineError = dex?.optStringOrNull("engine_error"),
+                obfuscation = dex?.optJSONArray("obfuscation").objects().map(::parseObfuscation),
             )
         }
 

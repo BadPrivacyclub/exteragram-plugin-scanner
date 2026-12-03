@@ -319,4 +319,20 @@
     <string name="deps_missing_title">Some required plugins were missing</string>
     <string name="deps_missing_text">The plugin imports %s, which was not part of the scan, so part of its code could not run. Add the file or take a snapshot of the installed plugins and scan again.</string>
     <string name="deps_loaded">Loaded together with the plugin: %s</string>
+    <string name="obfuscation_title">Obfuscation</string>
+    <string name="obf_known">Known obfuscator</string>
+    <string name="obf_layered">Layered unpacking before exec</string>
+    <string name="obf_marshal">Bytecode loaded with marshal</string>
+    <string name="obf_trojan">Bidirectional control characters (Trojan Source)</string>
+    <string name="obf_invisible">Invisible characters in code</string>
+    <string name="obf_names">Junk identifier dictionary</string>
+    <string name="obf_one_liner">Code squeezed into one line</string>
+    <string name="obf_strings">Strings assembled from character codes</string>
+    <string name="obf_api">Builtins hidden behind lookups</string>
+    <string name="obf_bytecode">Shipped only as bytecode</string>
+    <string name="obf_string_encryption">Encrypted strings</string>
+    <string name="obf_flattening">Control flow flattening</string>
+    <string name="obf_reflection">API calls hidden behind reflection</string>
+    <string name="obf_minified">Minified (R8/ProGuard)</string>
+    <string name="obf_native_bridge">Methods implemented in native code</string>
 </resources>

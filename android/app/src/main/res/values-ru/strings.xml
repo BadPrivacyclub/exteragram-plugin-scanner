@@ -317,4 +317,20 @@
     <string name="deps_missing_title">Не хватило нужных плагинов</string>
     <string name="deps_missing_text">Плагин импортирует %s, а этих плагинов не было в проверке, поэтому часть его кода не выполнилась. Добавьте файл или снимите снимок установленных плагинов и проверьте снова.</string>
     <string name="deps_loaded">Вместе с плагином загружены: %s</string>
+    <string name="obfuscation_title">Обфускация</string>
+    <string name="obf_known">Известный обфускатор</string>
+    <string name="obf_layered">Многослойная распаковка перед exec</string>
+    <string name="obf_marshal">Байткод через marshal</string>
+    <string name="obf_trojan">Управляющие символы направления текста (Trojan Source)</string>
+    <string name="obf_invisible">Невидимые символы в коде</string>
+    <string name="obf_names">Словарь мусорных имен</string>
+    <string name="obf_one_liner">Код сжат в одну строку</string>
+    <string name="obf_strings">Строки из кодов символов</string>
+    <string name="obf_api">Встроенные функции скрыты за поиском по имени</string>
+    <string name="obf_bytecode">Только байткод</string>
+    <string name="obf_string_encryption">Зашифрованные строки</string>
+    <string name="obf_flattening">Уплощение потока управления</string>
+    <string name="obf_reflection">Вызовы API скрыты за рефлексией</string>
+    <string name="obf_minified">Минифицирован (R8/ProGuard)</string>
+    <string name="obf_native_bridge">Методы реализованы в нативном коде</string>
 </resources>

@@ -14,6 +14,8 @@ import re
 import signal
 import time
 
+import obfuscation
+
 try:
     from loguru import logger
 
@@ -781,6 +783,10 @@ def analyse(data, used_classes=(), framework_prefixes=()):
                 for cat in required | (set(any_of) & set(cats)):
                     entry["evidence"].update(list(cats[cat])[:4])
     behaviour_list = [{"id": b["id"], "methods": b["methods"], "evidence": sorted(b["evidence"])[:12]} for b in behaviours.values()]
+    try:
+        obfuscation_list = obfuscation.dex(dex, method_info, decrypted, per_method, framework_prefixes)
+    except Exception as e:
+        obfuscation_list = [{"technique": "analysis_error", "family": None, "value": 0, "detail": f"{type(e).__name__}: {e}"[:200]}]
     api_counts = {}
     for cats in own_cats.values():
         for cat in cats:
@@ -827,7 +833,7 @@ def analyse(data, used_classes=(), framework_prefixes=()):
     info = {
         "engine": "androguard", "classes": len(own_classes), "methods": len(method_info),
         "behaviours": behaviour_list, "api_categories": api_counts, "decrypted_strings": [{k: v for k, v in d.items() if k != "raw_input"} for d in decrypted[:200]],
-        "used_by_plugin": used, "decompiled": decompiled, "urls": urls, "ips": ips,
+        "used_by_plugin": used, "decompiled": decompiled, "urls": urls, "ips": ips, "obfuscation": obfuscation_list,
         "elapsed": round(time.monotonic() - started, 2),
     }
     events = [{"kind": "dex.behaviour", "target": b["id"], "methods": b["methods"][:3], "evidence": b["evidence"][:6]}
@@ -837,4 +843,6 @@ def analyse(data, used_classes=(), framework_prefixes=()):
     events += [{"kind": "dex.used_class", "target": u["class"], "categories": u["categories"], "evidence": u["evidence"][:6]}
                for u in used]
     events += [{"kind": "bin.string", "target": u} for u in urls + ips]
+    events += [{"kind": "dex.obfuscation", "target": o["family"] or o["technique"], "technique": o["technique"], "detail": o["detail"]}
+               for o in obfuscation_list if o["technique"] != "analysis_error"]
     return info, events

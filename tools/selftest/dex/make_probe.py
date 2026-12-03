@@ -80,6 +80,87 @@ public class Probe {
         new URL(t(0)).openStream();
     }
 }
+
+
+class IlIlIlI {
+    static int IlIlIlII = 0;
+    static int IlIlIlIII = 1;
+    static int IlIlIlIIII = 2;
+    static int IlIlIlIIIII = 3;
+    static int IlIlIlIIIIII = 4;
+    static int IlIlIlIIIIIII = 5;
+    static int IlIlIlIIIIIIII = 6;
+    static int IlIlIlIIIIIIIII = 7;
+    static int IlIlIlIIIIIIIIII = 8;
+    static int IlIlIlIIIIIIIIIII = 9;
+    static int O0O0O00 = 10;
+    static int O0O0O000 = 11;
+    static int O0O0O0000 = 12;
+    static int O0O0O00000 = 13;
+    static int O0O0O000000 = 14;
+    static int O0O0O0000000 = 15;
+    static int O0O0O00000000 = 16;
+    static int O0O0O000000000 = 17;
+    static int O0O0O0000000000 = 18;
+    static int O0O0O00000000000 = 19;
+
+    static int lIIlIlI(int IllIIlI) {
+        int lIlIIIl = 0;
+        int IIIllIl = 0;
+        while (true) {
+            switch (lIlIIIl) {
+                case 0: IIIllIl += IllIIlI * 0; lIlIIIl = 1; break;
+                case 1: IIIllIl += IllIIlI * 1; lIlIIIl = 2; break;
+                case 2: IIIllIl += IllIIlI * 2; lIlIIIl = 3; break;
+                case 3: IIIllIl += IllIIlI * 3; lIlIIIl = 4; break;
+                case 4: IIIllIl += IllIIlI * 4; lIlIIIl = 5; break;
+                case 5: IIIllIl += IllIIlI * 5; lIlIIIl = 6; break;
+                case 6: IIIllIl += IllIIlI * 6; lIlIIIl = 7; break;
+                case 7: IIIllIl += IllIIlI * 7; lIlIIIl = 8; break;
+                case 8: IIIllIl += IllIIlI * 8; lIlIIIl = 9; break;
+                default: return IIIllIl;
+            }
+        }
+    }
+
+    static int lIIlIlII(int IllIIlI) {
+        int lIlIIIl = 0;
+        int IIIllIl = 0;
+        while (true) {
+            switch (lIlIIIl) {
+                case 0: IIIllIl += IllIIlI * 1; lIlIIIl = 1; break;
+                case 1: IIIllIl += IllIIlI * 2; lIlIIIl = 2; break;
+                case 2: IIIllIl += IllIIlI * 3; lIlIIIl = 3; break;
+                case 3: IIIllIl += IllIIlI * 4; lIlIIIl = 4; break;
+                case 4: IIIllIl += IllIIlI * 5; lIlIIIl = 5; break;
+                case 5: IIIllIl += IllIIlI * 6; lIlIIIl = 6; break;
+                case 6: IIIllIl += IllIIlI * 7; lIlIIIl = 7; break;
+                case 7: IIIllIl += IllIIlI * 8; lIlIIIl = 8; break;
+                case 8: IIIllIl += IllIIlI * 9; lIlIIIl = 9; break;
+                default: return IIIllIl;
+            }
+        }
+    }
+
+    static int lIIlIlIII(int IllIIlI) {
+        int lIlIIIl = 0;
+        int IIIllIl = 0;
+        while (true) {
+            switch (lIlIIIl) {
+                case 0: IIIllIl += IllIIlI * 2; lIlIIIl = 1; break;
+                case 1: IIIllIl += IllIIlI * 3; lIlIIIl = 2; break;
+                case 2: IIIllIl += IllIIlI * 4; lIlIIIl = 3; break;
+                case 3: IIIllIl += IllIIlI * 5; lIlIIIl = 4; break;
+                case 4: IIIllIl += IllIIlI * 6; lIlIIIl = 5; break;
+                case 5: IIIllIl += IllIIlI * 7; lIlIIIl = 6; break;
+                case 6: IIIllIl += IllIIlI * 8; lIlIIIl = 7; break;
+                case 7: IIIllIl += IllIIlI * 9; lIlIIIl = 8; break;
+                case 8: IIIllIl += IllIIlI * 10; lIlIIIl = 9; break;
+                default: return IIIllIl;
+            }
+        }
+    }
+}
 """
 
 VALUES = {
