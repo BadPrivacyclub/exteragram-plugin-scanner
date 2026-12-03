@@ -179,7 +179,8 @@ static void save_blob(const char *kind, const void *data, long len) {
     static int counter = 0;
     if (!data || len <= 0 || dumped_total + len > MAX_DUMP_TOTAL) return;
     char path[PATH_MAX];
-    snprintf(path, sizeof(path), "%s/%s_%d.bin", dump_dir, kind, counter++);
+    /* The pid keeps files of forked native calls apart; they inherit the same counter. */
+    snprintf(path, sizeof(path), "%s/%s_%d_%d.bin", dump_dir, kind, (int)getpid(), counter++);
     int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
     if (write(fd, data, len) == len) dumped_total += len;
@@ -574,12 +575,25 @@ static void call_in_child(const char *label, void *fn) {
     if (pid == 0) {
         alarm(4);
         stage = "call";
+        /* String arguments get the library's own path: container-style libraries decrypt an overlay
+         * appended to their own file when asked for it (openCore(path) and similar). */
         long result = ((NativeFn)fn)(&env_ptr, make(K_CLASS, "org/telegram/messenger/ApplicationLoader", NULL),
-                                     (long)make(K_STRING, "", NULL), 0, 0, 0, 0, 0);
+                                     (long)make(K_STRING, lib_real, NULL), 0, 0, 0, 0, 0);
+        Obj *ret = obj_of((void *)result);
         printf("{\"ev\":\"call\",\"name\":");
         jstr(label, 300);
-        printf(",\"result\":%ld}", result);
+        printf(",\"result\":%ld", result);
+        if (ret && ret->kind == K_ARRAY) {
+            printf(",\"array\":%ld,\"head\":\"", ret->len);
+            for (long i = 0; i < 16 && i < ret->len * ret->elem; i++) printf("%02x", (unsigned char)ret->data[i]);
+            putchar('"');
+        }
+        if (ret && ret->kind == K_STRING) { printf(",\"string\":"); jstr(ret->name, 2000); }
+        putchar('}');
         flush_line();
+        /* Every byte array a native returns is kept: decrypted overlays are not always in a known format. */
+        if (ret && ret->kind == K_ARRAY && ret->elem == 1 && ret->len >= 1024)
+            save_blob("native_return", ret->data, ret->len);
         _exit(0);
     }
     int status = 0;

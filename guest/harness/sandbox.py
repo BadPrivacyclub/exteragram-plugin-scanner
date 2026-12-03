@@ -856,6 +856,34 @@ def setup_elyx(modules):
             setattr(target, key, value)
 
 
+def load_dependency(dep):
+    """Imports a plugin the target depends on and runs its on_plugin_load, as exteraGram does at startup."""
+    if dep["kind"] == "elyx":
+        root = os.path.dirname(dep["path"])
+        for entry in (os.path.dirname(root), root):
+            if entry not in sys.path:
+                sys.path.insert(0, entry)
+        main = dep["main"][:-3] if dep["main"].endswith(".py") else dep["main"]
+        module = importlib.import_module(f"ElyxPlugins.{dep['id']}." + main.replace("/", "."))
+        prefix = f"ElyxPlugins.{dep['id']}"
+        mods = [m for n, m in list(sys.modules.items()) if n.startswith(prefix) and m is not None]
+    else:
+        spec = importlib.util.spec_from_file_location(dep["id"], dep["path"])
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[dep["id"]] = module
+        spec.loader.exec_module(module)
+        mods = [module]
+    classes = [v for m in mods for v in vars(m).values()
+               if isinstance(v, type) and issubclass(v, sdkstubs.BasePlugin) and v is not sdkstubs.BasePlugin]
+    if classes:
+        plugin = classes[0]()
+        for key in ("id", "name", "version"):
+            setattr(plugin, key, dep["meta"].get(key, dep["id"] if key == "id" else ""))
+        plugin.enabled = plugin.initialized = True
+        plugin.on_plugin_load()
+    return module
+
+
 def find_plugin_class(module):
     candidates = []
     for value in list(vars(module).values()):
@@ -904,7 +932,8 @@ def main():
     sys.addaudithook(audit)
     javamock.install()
     modules = sdkstubs.install(PLUGIN_ID, f"{FAKE_ROOT}/files/plugins/plugin_settings.json")
-    if KIND == "elyx":
+    dependencies = CONFIG.get("dependencies") or []
+    if KIND == "elyx" or any(d["kind"] == "elyx" for d in dependencies):
         setup_elyx(modules)
     signal.signal(signal.SIGALRM, _alarm)
     install_threads()
@@ -913,6 +942,10 @@ def main():
     install_clock()
     metadata = CONFIG.get("meta") or {}
 
+    R.phase = "dependency"
+    for dep in dependencies:
+        step(f"dependency:{dep['id']}", load_dependency, dep)
+        drain_deferred(20)
     R.phase = "import"
     module = step("import", load_plugin)
     drain_deferred(50)

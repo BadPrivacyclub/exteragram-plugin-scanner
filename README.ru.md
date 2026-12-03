@@ -106,3 +106,8 @@ networkx (BSD-3-Clause) и правила APKiD (GPL-3.0 или коммерче
 - Загрузчик `# === injected ===`: заглушка base64 + XOR, адрес C2 через `raw.githubusercontent.com/nikinikita599-cloud`,
   документ Google Docs и `t.me/s/test737374`, запасные `81.29.146.143` / `89.125.129.100`, `GET :8080/api/v1/rt` с
   токеном `FtrlfEoP92dGUlwFANd9fyvU0aFxl3L_`, выполняет ответ, ID в `files/.did`.
+- Chimera NFT (`chimeranft`, `.elyx`): загрузчик в три слоя. Python-рантайм зашифрован ключом из серверной доли,
+  которую `chimera.xarmaq.tech/api/v1/key/<сборка>?uid=<Telegram ID>` выдает под каждого пользователя, и запускается
+  только из памяти; ядро DEX (455 классов) спрятано зашифрованным оверлеем в `libtdcompat.so` и открывается его JNI-методом
+  `nativeOpenCore` после проверок отладчика. Нативный раннер достает ядро в VM без сервера. Ядро хукает Telegram, чтобы
+  показывать поддельные Star Gift и переписывать ответы на подарки; ID пользователя уходит на сервер лицензий.

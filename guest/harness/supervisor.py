@@ -249,6 +249,71 @@ def prepare_plugin(index, entry):
     return info
 
 
+# Modules a plugin may import without them being another plugin: the SDK, Chaquopy's Java bridge,
+# packages the guest ships, and Java package roots used through jclass-style imports.
+SDK_MODULES = {"_sdk_version", "android_utils", "base_plugin", "client_utils", "extera_utils", "file_utils", "hook_utils",
+               "intents", "log_utils", "markdown_utils", "plugin_settings", "elyx", "elyxcore", "ui", "java", "jarray",
+               "requests", "urllib3", "certifi", "idna", "charset_normalizer", "PIL", "yaml", "cryptography", "bs4",
+               "lxml", "packaging", "com", "org", "android", "androidx", "dalvik", "javax", "kotlin", "de", "me"}
+
+
+def import_roots(info):
+    """Top-level module names a plugin imports, minus its own package modules."""
+    sources = static.load_sources(info["path"])
+    facts = static.StaticFacts(sources)
+    own = {os.path.splitext(os.path.basename(name))[0] for name, _ in sources}
+    if info["kind"] == "elyx":
+        for root, dirs, files in os.walk(info["path"]):
+            own.update(dirs)
+            own.update(os.path.splitext(f)[0] for f in files)
+    return {m.split(".")[0] for m in facts.summary().get("imports", []) if m} - own - {""}
+
+
+def build_catalog(entries):
+    """Id, kind and imports of every plugin in the job, used to wire plugin-to-plugin dependencies."""
+    catalog = {}
+    for index, entry in enumerate(entries):
+        try:
+            info = prepare_plugin(index, entry)
+            catalog[info["id"]] = {"index": index, "entry": entry, "imports": import_roots(info), "kind": info["kind"]}
+        except Exception:
+            continue
+    return catalog
+
+
+def resolve_dependencies(plugin_id, imports, catalog):
+    """Plugins of the job the given plugin imports, directly or through other dependencies, in load order."""
+    order, seen = [], {plugin_id}
+
+    def visit(names):
+        for name in sorted(names):
+            if name in catalog and name not in seen:
+                seen.add(name)
+                visit(catalog[name]["imports"])
+                order.append(name)
+
+    visit(imports)
+    return order
+
+
+def missing_dependencies(imports, catalog):
+    import sys as _sys
+    known = set(_sys.stdlib_module_names) | SDK_MODULES | set(catalog)
+    return sorted(name for name in imports if name not in known and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{1,40}", name))
+
+
+def install_dependencies(plugin_id, imports, catalog):
+    """Installs the real files of the plugins this one imports; the sandbox loads them before the plugin."""
+    out = []
+    for dep_id in resolve_dependencies(plugin_id, imports, catalog):
+        item = catalog[dep_id]
+        info = prepare_plugin(1000 + item["index"], item["entry"])
+        install_at_real_path(info)
+        out.append({"id": info["id"], "kind": info["kind"], "path": info["path"], "main": str(info.get("main") or "main.py"),
+                    "meta": {k: str(v) for k, v in (info.get("meta") or {}).items()}})
+    return out
+
+
 def install_at_real_path(info):
     """Places the plugin where exteraGram keeps it, since plugins locate their own files from there."""
     plugins_dir = f"{FAKE_ROOT}/files/plugins"
@@ -342,6 +407,17 @@ def demote_app():
     os.setgid(APP_UID)
     os.setuid(APP_UID)
     child_limits()
+
+
+def demote_native():
+    """Like demote_app, without the address space limit: bionic's Scudo allocator reserves gigabytes of
+    virtual address space at startup and aborts when it cannot."""
+    os.setgroups([])
+    os.setgid(APP_UID)
+    os.setuid(APP_UID)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (64 * 1024 * 1024, 64 * 1024 * 1024))
+    resource.setrlimit(resource.RLIMIT_NPROC, (128, 128))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
 
 CLASS_NAME = re.compile(r"^[A-Za-z_][\w$]*(\.[A-Za-z_][\w$]*){2,}$")
@@ -448,6 +524,7 @@ def run_sandbox(info, honey, config, pass_no):
         "elyx_env": {"metainfo": {k: (v if isinstance(v, (str, int, float, bool, list, dict)) else str(v))
                                   for k, v in (info.get("meta") or {}).items()}},
         "fake_root": FAKE_ROOT, "sdk_dir": SDK_DIR, "chaquopy": CHAQUOPY, "clock_fd": clock_write,
+        "dependencies": info.get("dependencies") or [],
     }
     payload = json.dumps(run_config, default=str).encode()
     os.write(config_write, payload)
@@ -722,10 +799,12 @@ def recovered_code(events):
     return out[:20]
 
 
-def tag_own_paths(events, plugin_id):
-    """Marks file events that stay inside the plugin's own data directory or file."""
-    own = re.compile(rf"/(files/plugins/{re.escape(plugin_id)}(/|\.py$|$)|ElyxPlugins/{re.escape(plugin_id)}(/|$)|"
-                     rf"cache/{re.escape(plugin_id)}|tmp/ps/)")
+def tag_own_paths(events, plugin_id, dependencies=()):
+    """Marks file events that stay inside the plugin's own files, or those of the plugins it depends on."""
+    ids = "|".join(re.escape(i) for i in [plugin_id, *dependencies])
+    # Data files named after the plugin next to it (streak_data.json) are its own; code files are never treated so.
+    own = re.compile(rf"/(files/plugins/({ids})(/|\.py$|$)|files/plugins/({ids})[_.-](?![^/]*\.(py|plugin|elyx|pyc)$)[^/]*$|"
+                     rf"ElyxPlugins/({ids})(/|$)|cache/({ids})|tmp/ps/)")
     for event in events:
         target = event.get("target")
         if isinstance(target, str) and own.search(target):
@@ -767,8 +846,9 @@ def stage(config, name):
     emit(f"PLUGSCOPE-STAGE {config['nonce']} {name}")
 
 
-def analyse(index, entry, config, sink, rule_set, other_ids):
+def analyse(index, entry, config, sink, rule_set, other_ids, catalog=None):
     stage(config, "static")
+    catalog = catalog or {}
     info = prepare_plugin(index, entry)
     report = {k: info.get(k) for k in ("id", "kind", "file_name", "sha256", "size", "source")}
     report["meta"] = {k: str(v)[:300] for k, v in (info.get("meta") or {}).items()}
@@ -782,6 +862,10 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
     honey = make_honey()
     build_decoy_fs(honey, [p for p in other_ids if p != info["id"]])
     install_at_real_path(info)
+    imports = import_roots(info)
+    info["dependencies"] = install_dependencies(info["id"], imports, catalog)
+    report["dependencies"] = [d["id"] for d in info["dependencies"]]
+    report["missing_dependencies"] = missing_dependencies(imports, catalog)
     baseline = snapshot_files()
     passes = max(1, min(3, int(config.get("passes", 2))))
     events, network, runs, all_records, artifacts = [], [], [], [], []
@@ -794,7 +878,9 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
         records, queries = sink.take()
         derived, net = network_events(records, queries, run["events"], pass_no)
         derived += mark_remote_code(run["events"], records)
-        events += run["events"] + derived + run["strace_events"]
+        # What dependencies do while they load is theirs; their own report covers it.
+        own_events = [e for e in run["events"] if e.get("phase") != "dependency"]
+        events += own_events + derived + run["strace_events"]
         network += net
         all_records += records
         runs.append(run)
@@ -805,7 +891,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
     stage(config, "binaries")
     sink.reset(honey, known_names, module_names, source_paths)
     bin_reports, bin_events = binscan.analyse_artifacts(artifacts, WORK, use_die=config.get("die", True),
-                                                        used_classes=used_classes(events), demote=demote_app,
+                                                        used_classes=used_classes(events), demote=demote_native,
                                                         native=config.get("native", True))
     report["binaries"] = bin_reports
     events += bin_events
@@ -818,7 +904,7 @@ def analyse(index, entry, config, sink, rule_set, other_ids):
         network += net
         all_records += records
     report["fetch_requests"] = fetch_requests(all_records, sink)
-    tag_own_paths(events, info["id"])
+    tag_own_paths(events, info["id"], report.get("dependencies") or [])
     stage(config, "rules")
     findings = rules.Evaluator(rule_set, facts, events).run()
     label, score = rules.verdict(findings)
@@ -873,10 +959,13 @@ def main():
     sink.install_ca([certifi.where(), "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"])
     entries = config.get("plugins", [])
     other_ids = [str(e.get("id") or os.path.splitext(e.get("name") or "x")[0]) for e in entries]
-    for index, entry in enumerate(entries):
-        emit(f"PLUGSCOPE-PROGRESS {nonce} {index + 1} {len(entries)} {entry.get('name', '')}")
+    catalog = build_catalog(entries)
+    # Entries sent only as dependencies are loaded for the plugins that import them, not reported on their own.
+    targets = [(i, e) for i, e in enumerate(entries) if e.get("role") != "dependency"]
+    for position, (index, entry) in enumerate(targets):
+        emit(f"PLUGSCOPE-PROGRESS {nonce} {position + 1} {len(targets)} {entry.get('name', '')}")
         try:
-            report["plugins"].append(analyse(index, entry, config, sink, rule_set, other_ids))
+            report["plugins"].append(analyse(index, entry, config, sink, rule_set, other_ids, catalog))
         except Exception:
             report["plugins"].append({"file_name": entry.get("name"), "verdict": "error",
                                       "error": traceback.format_exc()[-2000:], "findings": []})

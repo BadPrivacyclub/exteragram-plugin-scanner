@@ -372,6 +372,8 @@ def run(data, label, siblings, Elf, workroot, exports, demote, timeout=25):
         except OSError:
             continue
         children.append((f"{label}#{blob['kind']}", "memory_" + blob["kind"], content, label))
+        report.setdefault("blobs", []).append({"kind": blob["kind"], "size": len(content), "head": content[:16].hex(),
+                                               "entropy": round(entropy(content[:1 << 20]), 2)})
         events.append({"kind": "native.blob", "target": label, "type": blob["kind"], "size": len(content)})
     events.append({"kind": "native.run", "target": label, "loaded": report["loaded"], "stubs": len(stubs),
                    "exit": code, "jni_calls": len(jni)})

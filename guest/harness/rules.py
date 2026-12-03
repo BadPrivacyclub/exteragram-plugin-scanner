@@ -73,7 +73,7 @@ class Evaluator:
                 findings.append({
                     "id": rule_id, "title": rule.get("title", rule_id), "title_en": rule.get("title_en"),
                     "severity": rule["severity"], "category": rule["category"], "description": rule.get("description"),
-                    "description_en": rule.get("description_en"),
+                    "description_en": rule.get("description_en"), "kind": rule.get("kind", "behaviour"),
                     "count": len(evidence), "evidence": evidence[:MAX_EVIDENCE],
                 })
         findings.sort(key=lambda f: -SEVERITY_ORDER.index(f["severity"]))
@@ -162,7 +162,19 @@ def event_evidence(event):
 
 
 def verdict(findings):
-    score = min(100, sum(SEVERITY_WEIGHT[f["severity"]] for f in findings))
-    top = max((SEVERITY_ORDER.index(f["severity"]) for f in findings), default=0)
+    """Behaviour decides the label. Capabilities (what static code could do: DEX touching Telegram internals,
+    network APIs, embedded binaries) stay at "caution" unless observed behaviour of high severity backs them up,
+    so a library-style plugin that never misbehaved in the sandbox is not called suspicious."""
+    def index(f):
+        return SEVERITY_ORDER.index(f["severity"])
+
+    behaviour = [f for f in findings if f.get("kind", "behaviour") != "capability"]
+    capability = [f for f in findings if f.get("kind") == "capability"]
+    behaviour_top = max(map(index, behaviour), default=0)
+    corroborated = behaviour_top >= SEVERITY_ORDER.index("high")
+    capability_top = max(map(index, capability), default=0)
+    top = max(behaviour_top, capability_top if corroborated else min(capability_top, SEVERITY_ORDER.index("medium")))
+    weight = sum(SEVERITY_WEIGHT[f["severity"]] for f in behaviour)
+    weight += sum(SEVERITY_WEIGHT[f["severity"]] // (1 if corroborated else 4) for f in capability)
     label = {4: "dangerous", 3: "suspicious", 2: "caution"}.get(top, "clean")
-    return label, score
+    return label, min(100, weight)

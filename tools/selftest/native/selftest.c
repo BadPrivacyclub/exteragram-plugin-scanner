@@ -20,7 +20,8 @@ __attribute__((section(".psenc"), aligned(16384))) const unsigned char blob[BLOB
 static void decrypt(void) {
     /* The blob fills whole pages of its own, so the code running here keeps its protection. */
     if (mprotect((void *)blob, BLOB_SIZE, PROT_READ | PROT_WRITE) != 0) return;
-    unsigned char *p = (unsigned char *)blob;
+    /* volatile: the blob is declared const, so plain writes would be dropped by the optimizer. */
+    volatile unsigned char *p = (volatile unsigned char *)blob;
     uint32_t state = 0x1234567u;
     for (int i = 0; i < BLOB_SIZE; i++) {
         state = state * 1103515245u + 12345u;

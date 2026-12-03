@@ -291,7 +291,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             try {
                 val rules = if (state.settings.customRules && store.hasCustomRules()) store.rules() else null
-                val result = scanner.scan(service, targets, state.settings, rules) { progress ->
+                val result = scanner.scan(service, targets, state.settings, rules, library = state.plugins) { progress ->
                     _scan.update { current ->
                         when (progress) {
                             is Scanner.Progress.Status -> current.copy(status = UiText(progress.text, progress.arg))

@@ -315,4 +315,8 @@
     <string name="dark_dark">Dark</string>
     <string name="setting_native">Run native libraries</string>
     <string name="setting_native_hint">Loads arm64 libraries in the VM with a fake JNI environment to log JNI calls and recover code decrypted in memory.</string>
+    <string name="finding_capability">capability</string>
+    <string name="deps_missing_title">Some required plugins were missing</string>
+    <string name="deps_missing_text">The plugin imports %s, which was not part of the scan, so part of its code could not run. Add the file or take a snapshot of the installed plugins and scan again.</string>
+    <string name="deps_loaded">Loaded together with the plugin: %s</string>
 </resources>

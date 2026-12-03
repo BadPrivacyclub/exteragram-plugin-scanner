@@ -116,3 +116,8 @@ Campaigns found with this tool in plugins shared through unverified channels:
 - Loader `# === injected ===`: base64 + XOR stub, C2 resolved through `raw.githubusercontent.com/nikinikita599-cloud`,
   a Google Docs document and `t.me/s/test737374`, fallback `81.29.146.143` / `89.125.129.100`, `GET :8080/api/v1/rt`
   with token `FtrlfEoP92dGUlwFANd9fyvU0aFxl3L_`, executes the response, ID in `files/.did`.
+- Chimera NFT (`chimeranft`, `.elyx`): a three-layer loader. The Python runtime is encrypted with a key derived from a
+  server share that `chimera.xarmaq.tech/api/v1/key/<build>?uid=<telegram id>` issues per user, and runs only from
+  memory; the core DEX (455 classes) is an encrypted overlay inside `libtdcompat.so`, opened by its JNI method
+  `nativeOpenCore` after debugger checks. The native runner recovers the core in the VM without the server. The core
+  hooks Telegram to fake Star Gift messages and rewrites gift replies; the user ID is sent to the licensing server.

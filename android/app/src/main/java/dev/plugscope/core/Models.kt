@@ -66,6 +66,7 @@ data class Finding(
     val descriptionEn: String?,
     val count: Int,
     val evidence: List<Evidence>,
+    val capability: Boolean = false,
 ) {
     val title: String get() = if (isRussian()) titleRu else titleEn ?: titleRu
     val description: String? get() = if (isRussian()) descriptionRu else descriptionEn ?: descriptionRu
@@ -202,6 +203,8 @@ data class PluginReport(
     val binaries: List<BinaryInfo> = emptyList(),
     val provenance: List<ProvNode> = emptyList(),
     val passes: Int = 1,
+    val dependencies: List<String> = emptyList(),
+    val missingDependencies: List<String> = emptyList(),
 ) {
     val displayName: String get() = meta["name"]?.takeIf { it.isNotBlank() } ?: id ?: fileName
 }
@@ -281,6 +284,8 @@ data class ScanReport(
                         it.optString("how"), it.optLong("size"), it.optJSONArray("flags").strings())
                 },
                 passes = sandbox.optInt("passes", 1),
+                dependencies = o.optJSONArray("dependencies").strings(),
+                missingDependencies = o.optJSONArray("missing_dependencies").strings(),
             )
         }
 
@@ -362,6 +367,7 @@ data class ScanReport(
             descriptionEn = o.optStringOrNull("description_en"),
             count = o.optInt("count"),
             evidence = o.optJSONArray("evidence").objects().map(::parseEvidence),
+            capability = o.optString("kind") == "capability",
         )
 
         private fun parseEvidence(o: JSONObject): Evidence {

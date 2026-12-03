@@ -65,10 +65,12 @@ class Scanner(private val context: Context, private val repository: Repository) 
         plugins: List<PluginCandidate>,
         settings: Settings,
         rules: String?,
+        library: List<PluginCandidate> = emptyList(),
         onProgress: (Progress) -> Unit,
     ): ScanReport = withContext(Dispatchers.IO) {
         ensureGuest(service, onProgress)
-        val payloads = plugins.map { JobBuilder.Entry(it.fileName, it.path, repository.readBytes(service, it.path)) }
+        val targets = plugins.map { JobBuilder.Entry(it.fileName, it.path, repository.readBytes(service, it.path)) }
+        val payloads = targets + dependencies(service, targets, plugins, library)
         val cache = LinkedHashMap<String, JSONObject>()
         val fetched = JSONArray()
         val rounds = if (settings.networkReplay) settings.networkRounds.coerceIn(1, 4) else 1
@@ -94,6 +96,47 @@ class Scanner(private val context: Context, private val repository: Repository) 
             }
         }
         report ?: throw ScanException("no report")
+    }
+
+    /**
+     * Plugins that the targets import (ZwyLib and other library plugins), found among the known files by plugin id,
+     * transitively. They go to the VM as dependencies so the targets run with the real library instead of failing
+     * at import time.
+     */
+    private fun dependencies(
+        service: IPlugScopeService,
+        targets: List<JobBuilder.Entry>,
+        selected: List<PluginCandidate>,
+        library: List<PluginCandidate>,
+    ): List<JobBuilder.Entry> {
+        val selectedIds = selected.mapNotNull { it.id }.toSet()
+        val byId = library.filter { it.id != null && it.id !in selectedIds }.groupBy { it.id!! }
+            .mapValues { (_, list) -> list.firstOrNull { it.fromSnapshot } ?: list.first() }
+        val out = LinkedHashMap<String, JobBuilder.Entry>()
+        val queue = ArrayDeque(targets.map { importsOf(it.data) })
+        while (queue.isNotEmpty() && out.size < 12) {
+            for (name in queue.removeFirst()) {
+                val candidate = byId[name] ?: continue
+                if (name in out) continue
+                val data = runCatching { repository.readBytes(service, candidate.path) }.getOrNull() ?: continue
+                out[name] = JobBuilder.Entry(candidate.fileName, candidate.path, data, role = "dependency")
+                queue.addLast(importsOf(data))
+            }
+        }
+        return out.values.toList()
+    }
+
+    private fun importsOf(data: ByteArray): Set<String> {
+        val sources = if (data.size > 2 && data[0] == 'P'.code.toByte() && data[1] == 'K'.code.toByte()) {
+            runCatching {
+                java.util.zip.ZipInputStream(data.inputStream()).use { zip ->
+                    generateSequence { zip.nextEntry }.filter { it.name.endsWith(".py") }
+                        .map { zip.readBytes().toString(Charsets.UTF_8) }.toList()
+                }
+            }.getOrDefault(emptyList())
+        } else listOf(data.toString(Charsets.UTF_8))
+        val pattern = Regex("""^\s*(?:from\s+([A-Za-z_]\w*)[\w.]*\s+import|import\s+([A-Za-z_]\w*))""", RegexOption.MULTILINE)
+        return sources.flatMap { text -> pattern.findAll(text).map { it.groupValues[1].ifEmpty { it.groupValues[2] } } }.toSet()
     }
 
     private suspend fun runRound(

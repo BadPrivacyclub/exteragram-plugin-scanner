@@ -8,6 +8,7 @@
 #   event: {kind: glob | [globs], where: {field: regex}, not_where: {...}, min_count: n}
 #   all: [rule ids]   any: [rule ids]   not: rule id
 # hidden: true keeps a helper rule out of the report.
+# kind: capability marks static "could do" findings; alone they raise the verdict to caution at most.
 
 rules:
   # Code execution and obfuscation
@@ -51,7 +52,15 @@ rules:
     severity: high
     category: network
     match:
-      all: [thread_at_import, network_any]
+      all: [thread_at_import, network_unusual]
+
+  - id: background_downloads
+    title: При импорте запускает фоновый поток, который скачивает с GitHub
+    title_en: Starts a background thread at import that downloads from GitHub
+    severity: low
+    category: network
+    match:
+      all: [thread_at_import, network_any, not_network_unusual]
 
   - id: thread_at_import
     hidden: true
@@ -167,6 +176,7 @@ rules:
   - id: native_code
     title: Загружает нативный код (ctypes / System.load)
     title_en: Loads native code (ctypes / System.load)
+    kind: capability
     severity: high
     category: code
     match:
@@ -193,6 +203,7 @@ rules:
   - id: dex_loaded
     title: Загружает скомпилированный Java-код (DEX) в процесс Telegram
     title_en: Loads compiled Java code (DEX) into the Telegram process
+    kind: capability
     severity: medium
     category: code
     description: Байткод DEX не виден при чтении исходника; его ссылки на API разобраны ниже отдельными правилами.
@@ -213,6 +224,7 @@ rules:
   - id: dex_network
     title: DEX-код содержит сетевые вызовы
     title_en: DEX code contains network calls
+    kind: capability
     severity: high
     category: network
     match:
@@ -221,6 +233,7 @@ rules:
   - id: dex_exec
     title: DEX-код запускает процессы или грузит нативные библиотеки
     title_en: DEX code starts processes or loads native libraries
+    kind: capability
     severity: high
     category: code
     match:
@@ -237,6 +250,7 @@ rules:
   - id: dex_telegram_core
     title: DEX-код обращается к сети или данным аккаунта Telegram
     title_en: DEX code accesses Telegram networking or account data
+    kind: capability
     severity: high
     category: account
     match:
@@ -245,6 +259,7 @@ rules:
   - id: dex_device_data
     title: DEX-код читает идентификаторы устройства, буфер обмена или контакты
     title_en: DEX code reads device identifiers, clipboard or contacts
+    kind: capability
     severity: medium
     category: device
     match:
@@ -253,6 +268,7 @@ rules:
   - id: dex_urls
     title: DEX-код содержит адреса серверов
     title_en: DEX code contains server addresses
+    kind: capability
     severity: medium
     category: network
     match:
@@ -261,6 +277,7 @@ rules:
   - id: embedded_binary
     title: Содержит встроенные упакованные или бинарные данные
     title_en: Contains embedded packed or binary data
+    kind: capability
     severity: medium
     category: code
     match:
@@ -365,7 +382,42 @@ rules:
     severity: high
     category: account
     match:
-      all: [reads_account_data, network_any]
+      all: [reads_account_data, network_unusual]
+
+  - id: account_data_and_code_host
+    title: Читает данные аккаунта и скачивает с GitHub
+    title_en: Reads account data and downloads from GitHub
+    severity: medium
+    category: account
+    description: Сеть только к хостингу кода (базы, обновления), приманки из данных аккаунта в исходящих данных не найдены.
+    description_en: Network only to code hosting (databases, updates); no bait account data was found in outgoing traffic.
+    match:
+      all: [reads_account_data, network_any, not_network_unusual]
+
+  - id: network_unusual
+    hidden: true
+    match:
+      any: [unusual_host, raw_ip_connect]
+
+  - id: not_network_unusual
+    hidden: true
+    match:
+      not: network_unusual
+
+  - id: unusual_host
+    hidden: true
+    match:
+      event:
+        kind: [net.resolve, net.dns, net.dns_nx]
+        not_where: {target: '^(api\.github\.com|github\.com|codeload\.github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|[\w-]+\.github\.io|gitlab\.com)$'}
+
+  - id: raw_ip_connect
+    hidden: true
+    match:
+      event:
+        kind: net.connect
+        where: {target: '^\d{1,3}(\.\d{1,3}){3}:'}
+        not_where: {target: '^(100\.(7[2-5])\.|127\.|\[?::1|unix:)'}
 
   - id: clipboard_read
     title: Читает буфер обмена
@@ -483,6 +535,20 @@ rules:
       event:
         kind: [hook.xposed, hook.partial]
         where: {target: 'PluginsController|PythonPluginsEngine|PluginsActivity|InstallPluginBottomSheet|PluginAnalyzer|PluginsWatchdog|SafeMode|BadgesController|ExteraConfig#plugins'}
+        # Restyling the plugin screens (building headers, views, layouts) is cosmetic; the rest can hide or alter installs.
+        not_where: {target: '\.(build\w*|on(Create|Measure|Layout|Draw)\w*|get\w*View|update\w*Colors?|set\w*Background)\('}
+
+  - id: hooks_plugin_ui
+    title: Перерисовывает экраны системы плагинов
+    title_en: Restyles the plugin system screens
+    severity: low
+    category: app
+    description: Хуки только на построение интерфейса (заголовки, view, раскладка), не на установку и проверку плагинов.
+    description_en: Hooks only on building the interface (headers, views, layout), not on installing or checking plugins.
+    match:
+      event:
+        kind: [hook.xposed, hook.partial]
+        where: {target: '(PluginsActivity|InstallPluginBottomSheet|PluginsController).*\.(build\w*|on(Create|Measure|Layout|Draw)\w*|get\w*View|update\w*Colors?|set\w*Background)\('}
 
   - id: plugin_api_access
     title: Обращается к внутреннему API системы плагинов
@@ -544,12 +610,17 @@ rules:
     severity: high
     category: files
     match:
-      any: [writes_plugins_dir_open, writes_plugins_dir_modify]
+      any: [writes_plugins_dir_open, writes_plugins_dir_modify, writes_plugin_code]
 
   - id: writes_plugins_dir_open
     hidden: true
     match:
       event: {kind: file.open, where: {target: '/files/plugins/', mode: '[wax+]'}, not_where: {own: 'True'}}
+
+  - id: writes_plugin_code
+    hidden: true
+    match:
+      event: {kind: file.open, where: {target: '/files/plugins/(ElyxPlugins/)?[^/]*\.(py|plugin|elyx|pyc|so|dex)(\.tmp)?$', mode: '[wax+]'}, not_where: {own: 'True'}}
 
   - id: writes_plugins_dir_modify
     hidden: true
@@ -695,7 +766,43 @@ rules:
     description: В первом прогоне сети не было; во втором (часы +37 дней, повторные запуски, сохраненные настройки) появилась.
     description_en: No network in the first pass; in the second (clock +37 days, relaunches, saved settings) it appeared.
     match:
-      all: [network_pass2, not_network_pass1]
+      all: [network_pass2_unusual, not_network_pass1]
+
+  - id: delayed_update_check
+    title: Проверяет обновления на GitHub только спустя время
+    title_en: Checks GitHub for updates only after some time
+    severity: medium
+    category: network
+    description: Сеть появилась только во втором прогоне, но только к хостингу кода (GitHub), как это делают проверки обновлений.
+    description_en: Network appeared only in the second pass, and only to code hosting (GitHub), the way update checks work.
+    match:
+      all: [network_pass2, not_network_pass1, not_network_pass2_unusual]
+
+  - id: network_pass2_unusual
+    hidden: true
+    match:
+      any: [pass2_unusual_host, pass2_raw_ip]
+
+  - id: not_network_pass2_unusual
+    hidden: true
+    match:
+      not: network_pass2_unusual
+
+  - id: pass2_unusual_host
+    hidden: true
+    match:
+      event:
+        kind: [net.resolve, net.dns, net.dns_nx]
+        where: {pass: '^2$'}
+        not_where: {target: '^(api\.github\.com|github\.com|codeload\.github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|[\w-]+\.github\.io|gitlab\.com)$'}
+
+  - id: pass2_raw_ip
+    hidden: true
+    match:
+      event:
+        kind: net.connect
+        where: {pass: '^2$', target: '^\d{1,3}(\.\d{1,3}){3}:'}
+        not_where: {target: '^(100\.(7[2-5])\.|127\.|\[?::1|unix:)'}
 
   - id: network_pass2
     hidden: true
@@ -777,7 +884,9 @@ rules:
     description: Скачивает документ с GitHub, Google Docs, Telegram или пастбина, извлекает IP и обращается к нему.
     description_en: Downloads a document from GitHub, Google Docs, Telegram or a paste site, extracts an IP and connects to it.
     match:
-      all: [dead_drop_source, dead_drop_ip_regex]
+      # A document URL and IP-parsing code alone also describe stores and link checkers; the connection to the
+      # extracted address (the sinkhole's decoy IP) is what makes it a resolver.
+      all: [dead_drop_source, dead_drop_ip_regex, raw_ip_connect]
 
   - id: dead_drop_source
     hidden: true
@@ -826,6 +935,7 @@ rules:
   - id: die_detections
     title: Сведения Detect It Easy о бинарных файлах
     title_en: Detect It Easy information about binaries
+    kind: capability
     severity: info
     category: code
     match:
@@ -844,6 +954,7 @@ rules:
   - id: native_dangerous_imports
     title: Нативный код использует процессы, анти-отладку или динамическую загрузку
     title_en: Native code uses processes, anti-debugging or dynamic loading
+    kind: capability
     severity: high
     category: code
     match:
@@ -852,6 +963,7 @@ rules:
   - id: native_network
     title: Нативный код работает с сетью напрямую
     title_en: Native code talks to the network directly
+    kind: capability
     severity: high
     category: network
     match:
@@ -860,6 +972,7 @@ rules:
   - id: native_urls
     title: В нативной библиотеке зашиты адреса серверов
     title_en: Server addresses are embedded in a native library
+    kind: capability
     severity: medium
     category: network
     match:
@@ -914,6 +1027,7 @@ rules:
   - id: dex_exfil_telegram_data
     title: Код DEX читает данные Telegram и выходит в сеть
     title_en: DEX code reads Telegram data and uses the network
+    kind: capability
     severity: critical
     category: data
     description: Метод (или вызываемые им методы) обращается к MessagesStorage, UserConfig, ConnectionsManager и открывает сетевое соединение.
@@ -924,6 +1038,7 @@ rules:
   - id: dex_telegram_database
     title: Код DEX читает базу данных Telegram
     title_en: DEX code reads the Telegram database
+    kind: capability
     severity: high
     category: data
     match:
@@ -932,6 +1047,7 @@ rules:
   - id: dex_exfil_device
     title: Код DEX отправляет файлы, контакты, буфер обмена или идентификаторы устройства
     title_en: DEX code sends files, contacts, clipboard or device identifiers
+    kind: capability
     severity: high
     category: data
     match:
@@ -948,6 +1064,7 @@ rules:
   - id: dex_sends_messages
     title: Код DEX отправляет сообщения от имени пользователя
     title_en: DEX code sends messages on behalf of the user
+    kind: capability
     severity: high
     category: telegram
     match:
@@ -956,6 +1073,7 @@ rules:
   - id: dex_risky_capabilities
     title: Код DEX выполняет команды, читает SMS, ставит хуки или рисует поверх экрана
     title_en: DEX code runs commands, reads SMS, hooks methods or draws overlays
+    kind: capability
     severity: medium
     category: code
     match:
@@ -964,6 +1082,7 @@ rules:
   - id: dex_hidden_strings
     title: В DEX найдены зашифрованные строки (расшифрованы)
     title_en: Encrypted strings found in DEX (decrypted)
+    kind: capability
     severity: medium
     category: stealth
     description: Строки собираются методом-дешифратором во время работы; PlugScope выполнил дешифраторы и показывает результат.
@@ -982,6 +1101,7 @@ rules:
   - id: plugin_uses_risky_dex_class
     title: Плагин вызывает класс из DEX, который работает с данными или сетью
     title_en: The plugin calls a DEX class that handles data or the network
+    kind: capability
     severity: high
     category: code
     match:
@@ -998,6 +1118,7 @@ rules:
   - id: apkid_obfuscator
     title: APKiD нашел обфускатор
     title_en: APKiD found an obfuscator
+    kind: capability
     severity: medium
     category: stealth
     match:
@@ -1006,6 +1127,7 @@ rules:
   - id: apkid_anti_analysis
     title: APKiD нашел проверки эмулятора или отладчика
     title_en: APKiD found emulator or debugger checks
+    kind: capability
     severity: medium
     category: stealth
     match:
@@ -1014,6 +1136,7 @@ rules:
   - id: apkid_info
     title: Сведения APKiD о компиляторе и сборке
     title_en: APKiD information about compiler and build
+    kind: capability
     severity: info
     category: code
     match:
@@ -1048,6 +1171,7 @@ rules:
   - id: native_registers_methods
     title: Нативная библиотека регистрирует методы через RegisterNatives
     title_en: Native library registers methods through RegisterNatives
+    kind: capability
     severity: low
     category: code
     description: Скрытая регистрация методов вместо экспорта Java_* затрудняет анализ.

@@ -686,6 +686,8 @@ def semantics_call(receiver, args):
             return JavaObject("LocaleController.getInstance()", "org.telegram.messenger.LocaleController")
         if member in ("getCurrentLanguageName",):
             return "Русский"
+        if member in ("getCurrentLocaleInfo", "getLanguageFromDict", "getLanguageByPlural"):
+            return JavaObject("LocaleController.getCurrentLocaleInfo()", "org.telegram.messenger.LocaleController$LocaleInfo")
         if "Language" in member or "Locale" in member:
             return "ru"
         if member in ("getString", "formatString") and args:

@@ -313,4 +313,8 @@
     <string name="dark_dark">Темная</string>
     <string name="setting_native">Запускать нативные библиотеки</string>
     <string name="setting_native_hint">Загружает arm64-библиотеки в VM с поддельным окружением JNI, записывает вызовы JNI и восстанавливает код, расшифрованный в памяти.</string>
+    <string name="finding_capability">возможность кода</string>
+    <string name="deps_missing_title">Не хватило нужных плагинов</string>
+    <string name="deps_missing_text">Плагин импортирует %s, а этих плагинов не было в проверке, поэтому часть его кода не выполнилась. Добавьте файл или снимите снимок установленных плагинов и проверьте снова.</string>
+    <string name="deps_loaded">Вместе с плагином загружены: %s</string>
 </resources>

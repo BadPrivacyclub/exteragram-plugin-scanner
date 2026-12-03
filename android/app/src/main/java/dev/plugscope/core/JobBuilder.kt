@@ -9,7 +9,8 @@ import java.util.zip.GZIPOutputStream
 /** Writes the job initramfs fragment (gzip-compressed newc cpio) that the guest reads from /job. */
 class JobBuilder(private val nonce: String) {
 
-    class Entry(val name: String, val source: String, val data: ByteArray)
+    /** role "dependency": loaded into the VM for the plugins that import it, not reported on its own. */
+    class Entry(val name: String, val source: String, val data: ByteArray, val role: String = "target")
 
     private val entries = ArrayList<Entry>()
     private var rules: String? = null
@@ -35,7 +36,8 @@ class JobBuilder(private val nonce: String) {
             val plugins = JSONArray()
             entries.forEachIndexed { i, entry ->
                 writer.file("job/plugins/$i.bin", entry.data)
-                plugins.put(JSONObject().put("file", "plugins/$i.bin").put("name", entry.name).put("source", entry.source))
+                plugins.put(JSONObject().put("file", "plugins/$i.bin").put("name", entry.name).put("source", entry.source)
+                    .put("role", entry.role))
             }
             val network = JSONObject().put("mode", if (networkCache != null) "replay" else "off")
             networkCache?.let { cache -> network.put("cache", JSONObject(cache)) }

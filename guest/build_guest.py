@@ -28,6 +28,8 @@ ROOT_PACKAGES = (
     "iptables", "iptables-legacy", "iproute2", "tzdata",
     # androguard runtime dependencies available as Alpine packages
     "py3-loguru", "py3-colorama", "py3-asn1crypto",
+    # Chaquopy in exteraGram ships typing_extensions; library plugins such as ZwyLib import it.
+    "py3-typing-extensions",
 )
 # Pure-Python packages from PyPI: (name, version, file suffix). Alpine's py3-networkx would pull in
 # matplotlib, numpy, pandas and scipy, and androguard is not packaged for Alpine 3.19.

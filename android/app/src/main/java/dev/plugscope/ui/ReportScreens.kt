@@ -352,6 +352,20 @@ private fun OverviewTab(plugin: PluginReport, open: (PluginTab, String?) -> Unit
                 plugin.meta["description"]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
+        if (plugin.missingDependencies.isNotEmpty()) item {
+            val tones = verdictTones(Verdict.CAUTION, isDark)
+            Card(colors = CardDefaults.cardColors(containerColor = tones.container), shape = MaterialTheme.shapes.medium) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.deps_missing_title), style = MaterialTheme.typography.titleSmall, color = tones.onContainer)
+                    Text(stringResource(R.string.deps_missing_text, plugin.missingDependencies.joinToString()),
+                        style = MaterialTheme.typography.bodySmall, color = tones.onContainer)
+                }
+            }
+        }
+        if (plugin.dependencies.isNotEmpty()) item {
+            Text(stringResource(R.string.deps_loaded, plugin.dependencies.joinToString()), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+        }
         plugin.error?.let { item { InfoCard { Text(stringResource(R.string.analysis_error), style = MaterialTheme.typography.titleSmall); Mono(it, 30) } } }
     }
 }
@@ -397,7 +411,8 @@ private fun FindingCard(
                 Spacer(Modifier.width(8.dp))
                 SeverityPill(finding.severity)
             }
-            Text("${categoryLabel(finding.category)} · ${finding.id} · ${stringResource(R.string.matches, finding.count)}",
+            Text(listOfNotNull(categoryLabel(finding.category), stringResource(R.string.finding_capability).takeIf { finding.capability },
+                finding.id, stringResource(R.string.matches, finding.count)).joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (expanded) {
                 finding.description?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
