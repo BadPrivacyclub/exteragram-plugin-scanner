@@ -120,6 +120,14 @@ The app uses the Roboto Flex and JetBrains Mono fonts (SIL Open Font License 1.1
 
 ## Changelog
 
+### 1.0.2
+- Threat database from [plugscope-intel](https://github.com/BadPrivacyclub/plugscope-intel): signed with Ed25519 and
+  accepted only with a newer version; checked every 12 hours or on request; a copy is bundled in the APK.
+- Known samples are marked in the plugin list before a scan; reports show the matched campaign and its indicators,
+  including those that appear only in stages decoded in the VM.
+- Rules delivered with the database, allowlisted plugins keep only behaviour findings, "Suggest indicators" opens a
+  prefilled issue in the database repository.
+
 ### 1.0.1
 - Python and DEX obfuscator detection (see above); obfuscation is listed in the overview and per DEX file.
 - Fewer false positives: static "could do" findings stay at caution unless observed behaviour backs them up; update
