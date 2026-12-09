@@ -105,7 +105,12 @@ jobs:
           # versionCode follows the version (1.2.3 -> 10203), so it only grows and never depends on the run counter.
           IFS=. read -r MAJOR MINOR PATCH <<< "${TAG#v}"
           CODE=$(( 10#${MAJOR:-0} * 10000 + 10#${MINOR:-0} * 100 + 10#${PATCH%%[!0-9]*} ))
-          ./gradlew --no-daemon assembleRelease -PversionName="${TAG#v}" -PversionCode="$CODE"
+          # Build errors are repeated as annotations, which are readable on the run page without signing in.
+          set -o pipefail
+          if ! ./gradlew --no-daemon assembleRelease -PversionName="${TAG#v}" -PversionCode="$CODE" 2>&1 | tee build.log; then
+            grep -E "^e: |What went wrong|^> |Caused by|error:" -A4 build.log | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
 
       - name: Release files
         run: |
