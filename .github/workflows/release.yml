@@ -74,6 +74,14 @@ jobs:
           --exteragram "$RUNNER_TEMP/exteragram"
           --android-jar "$ANDROID_HOME/platforms/android-36/android.jar"
 
+      # The current signed threat database is bundled for offline use; the app verifies it like a downloaded one.
+      - name: Threat database
+        run: |
+          mkdir -p android/app/src/main/assets/intel
+          for f in intel.json intel.json.sig; do
+            curl -fsSL "https://github.com/BadPrivacyclub/plugscope-intel/releases/latest/download/$f" -o "android/app/src/main/assets/intel/$f" || rm -f android/app/src/main/assets/intel/*
+          done
+
       - name: Signing key
         env:
           KEYSTORE_B64: ${{ secrets.PLUGSCOPE_KEYSTORE_B64 }}

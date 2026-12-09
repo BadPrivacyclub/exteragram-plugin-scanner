@@ -81,13 +81,14 @@ class ReportStore(private val context: Context) {
             nativeRun = prefs.getBoolean("native_run", true),
             colorStyle = prefs.getString("color_style", "dynamic") ?: "dynamic",
             darkMode = prefs.getString("dark_mode", "system") ?: "system",
+            intelAutoUpdate = prefs.getBoolean("intel_auto", true),
         )
         set(value) {
             prefs.edit().putInt("memory", value.memoryMib).putInt("budget", value.budgetSec).putInt("passes", value.passes)
                 .putBoolean("custom_rules", value.customRules).putBoolean("die", value.detectItEasy)
                 .putBoolean("network_replay", value.networkReplay).putInt("network_rounds", value.networkRounds)
                 .putBoolean("native_run", value.nativeRun).putString("color_style", value.colorStyle)
-                .putString("dark_mode", value.darkMode).apply()
+                .putString("dark_mode", value.darkMode).putBoolean("intel_auto", value.intelAutoUpdate).apply()
         }
 
     fun clearHistory() {

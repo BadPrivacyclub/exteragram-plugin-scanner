@@ -409,7 +409,7 @@ rules:
     match:
       event:
         kind: [net.resolve, net.dns, net.dns_nx]
-        not_where: {target: '^(api\.github\.com|github\.com|codeload\.github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|[\w-]+\.github\.io|gitlab\.com)$'}
+        not_where: {allowlisted: 'True', target: '^(api\.github\.com|github\.com|codeload\.github\.com|raw\.githubusercontent\.com|objects\.githubusercontent\.com|[\w-]+\.github\.io|gitlab\.com)$'}
 
   - id: raw_ip_connect
     hidden: true
@@ -844,6 +844,50 @@ rules:
 
 
   # Known campaigns
+  # Threat database (plugscope-intel): indicators and hashes of known campaigns
+
+  - id: db_ioc_critical
+    title: Индикаторы известной вредоносной кампании из базы угроз
+    title_en: Indicators of a known malicious campaign from the threat database
+    severity: critical
+    category: network
+    description: Адреса, токены, dead-drop источники или следы в файлах совпадают с записями базы. Кампания указана в доказательствах.
+    description_en: Addresses, tokens, dead drops or file artifacts match database entries. The campaign is named in the evidence.
+    match:
+      event: {kind: intel.match, where: {level: '^critical$'}}
+
+  - id: db_ioc_high
+    title: Индикаторы кампании из базы угроз
+    title_en: Campaign indicators from the threat database
+    severity: high
+    category: network
+    match:
+      event: {kind: intel.match, where: {level: '^high$'}}
+
+  - id: db_ioc_medium
+    title: Возможное совпадение с базой угроз
+    title_en: Possible match with the threat database
+    severity: medium
+    category: network
+    match:
+      event: {kind: intel.match, where: {level: '^medium$'}}
+
+  - id: db_known_sample
+    title: Файл плагина есть в базе как известный вредоносный образец
+    title_en: The plugin file is a known malicious sample in the threat database
+    severity: critical
+    category: code
+    match:
+      event: {kind: intel.known_sample, where: {level: '^critical$'}}
+
+  - id: db_known_suspicious
+    title: Файл есть в базе как подозрительный
+    title_en: The file is listed as suspicious in the threat database
+    severity: high
+    category: code
+    match:
+      event: {kind: intel.known_sample, where: {level: '^high$'}}
+
   - id: known_ioc
     title: Индикаторы известной вредоносной кампании (токены, адреса C2, dead-drop)
     title_en: Indicators of a known malicious campaign (tokens, C2 addresses, dead drops)

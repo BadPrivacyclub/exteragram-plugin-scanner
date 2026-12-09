@@ -1,7 +1,7 @@
 """Host-side test runner: packs plugins into a job, boots the guest on the phone over adb and
 decodes the report. Mirrors what the Android app does through Shizuku.
 
-    py -3.13 -I tools/run_job.py out.json plugin1.plugin plugin2.elyx ... [--dep library.elyx] [--online]
+    py -3.13 -I tools/run_job.py out.json plugin1.plugin plugin2.elyx ... [--dep library.elyx] [--intel intel.json] [--online]
 """
 
 import base64
@@ -35,7 +35,7 @@ def adb(*args, check=True, **kwargs):
     return subprocess.run([ADB, *args], check=check, capture_output=True, **kwargs)
 
 
-def build_job(plugins, nonce, budget, rules_file=None, diagnose=None, cache=None, deps=()):
+def build_job(plugins, nonce, budget, rules_file=None, diagnose=None, cache=None, deps=(), intel=None):
     cpio = Cpio()
     entries = []
     for i, path in enumerate(list(plugins) + list(deps)):
@@ -51,6 +51,8 @@ def build_job(plugins, nonce, budget, rules_file=None, diagnose=None, cache=None
     cpio.add_file("job/config.json", json.dumps(config).encode())
     if rules_file:
         cpio.add_file("job/rules.yaml", Path(rules_file).read_bytes())
+    if intel:
+        cpio.add_file("job/intel.json", Path(intel).read_bytes())
     # The app appends the phone's bionic runtime for Detect It Easy; do the same here.
     for source, target in BIONIC_FILES:
         data = adb("exec-out", "cat", source, check=False).stdout
@@ -59,9 +61,9 @@ def build_job(plugins, nonce, budget, rules_file=None, diagnose=None, cache=None
     return gzip.compress(cpio.serialize(), mtime=0)
 
 
-def run_vm(plugins, diagnose, cache, deps=()):
+def run_vm(plugins, diagnose, cache, deps=(), intel=None):
     nonce = secrets.token_hex(8)
-    job = build_job(plugins, nonce, budget=20, diagnose=diagnose, cache=cache, deps=deps)
+    job = build_job(plugins, nonce, budget=20, diagnose=diagnose, cache=cache, deps=deps, intel=intel)
     tmp = ROOT / "guest" / "build" / "job.cpio.gz"
     tmp.write_bytes(job)
     adb("push", str(ROOT / "guest" / "build" / "out" / "initrd.img"), f"{REMOTE}/initrd.img")
@@ -122,11 +124,14 @@ def main():
     # --dep <file>: a library plugin loaded for the plugins that import it, not reported on its own.
     deps = [args[i + 1] for i, a in enumerate(args) if a == "--dep"]
     args = [a for i, a in enumerate(args) if a != "--dep" and (i == 0 or args[i - 1] != "--dep")]
+    # --intel <intel.json>: threat database to match against (the app sends its verified copy).
+    intel = next((args[i + 1] for i, a in enumerate(args) if a == "--intel"), None)
+    args = [a for i, a in enumerate(args) if a != "--intel" and (i == 0 or args[i - 1] != "--intel")]
     out, plugins = args[0], args[1:]
     diagnose = [line for line in os.environ.get("PS_DIAG", "").split(";;") if line.strip()]
     cache = {} if online else None
     for round_no in range(1, 4 if online else 2):
-        report = run_vm(plugins, diagnose, cache, deps)
+        report = run_vm(plugins, diagnose, cache, deps, intel)
         if not online:
             break
         wanted = [r for p in report["plugins"] for r in p.get("fetch_requests", []) if r["key"] not in cache]

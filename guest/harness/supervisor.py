@@ -33,6 +33,7 @@ sys.path.insert(0, HARNESS)
 import binscan  # noqa: E402
 import dexparse  # noqa: E402
 import netsink  # noqa: E402
+import intel  # noqa: E402
 import obfuscation  # noqa: E402
 import rules  # noqa: E402
 import static  # noqa: E402
@@ -847,6 +848,33 @@ def stage(config, name):
     emit(f"PLUGSCOPE-STAGE {config['nonce']} {name}")
 
 
+INTEL = None
+
+
+def intel_events(info, report, sources, events, all_records, network):
+    """Matches the threat database against everything recorded for this plugin."""
+    texts = [(f"source {name}", text) for name, text in sources]
+    texts += [(f"stage {e.get('target', '')[:12]}", e.get("source")) for e in events
+              if e.get("kind") == "code.compile" and isinstance(e.get("source"), str)]
+    recovered = [str(e.get("target")) for e in events if e.get("kind") in ("bin.string", "dex.decrypted", "native.string", "dex.string")]
+    texts.append(("recovered strings", "\n".join(recovered)))
+    network_texts = []
+    for r in all_records:
+        network_texts += [str(r.get(k) or "") for k in ("url", "body", "response_head", "sni", "host")]
+        network_texts.append(json.dumps(r.get("headers") or {}))
+    hosts = {str(e.get("target")) for e in events if e.get("kind") in ("net.dns", "net.dns_nx", "net.resolve")}
+    hosts |= {str(n.get("host")) for n in network} | {str(n.get("ip")) for n in network if n.get("ip")}
+    hosts |= {str(e.get("target")).rsplit(":", 1)[0] for e in events if e.get("kind") == "net.connect"}
+    files = [str(e.get("target")) for e in events if e.get("kind") in ("file.open", "file.modify", "java.file", "sys.open", "sys.modify")]
+    hashes = {info["sha256"]: "plugin file"}
+    for b in report.get("binaries") or []:
+        hashes.setdefault(b["sha256"], f"artifact {b['label']}")
+    for e in events:
+        if e.get("kind") == "code.compile" and isinstance(e.get("source"), str):
+            hashes.setdefault(hashlib.sha256(e["source"].encode("utf-8", "replace")).hexdigest(), "decoded stage")
+    return INTEL.match(texts, network_texts, hosts, files, hashes)
+
+
 def analyse(index, entry, config, sink, rule_set, other_ids, catalog=None):
     stage(config, "static")
     catalog = catalog or {}
@@ -914,8 +942,20 @@ def analyse(index, entry, config, sink, rule_set, other_ids, catalog=None):
         all_records += records
     report["fetch_requests"] = fetch_requests(all_records, sink)
     tag_own_paths(events, info["id"], report.get("dependencies") or [])
+    if INTEL is not None:
+        matched = intel_events(info, report, sources, events, all_records, network)
+        events += matched
+        report["campaigns"] = INTEL.campaigns_for(matched)
+        for e in events:
+            if e.get("kind") in ("net.resolve", "net.dns") and INTEL.allowed_host(str(e.get("target"))):
+                e["allowlisted"] = True
     stage(config, "rules")
     findings = rules.Evaluator(rule_set, facts, events).run()
+    allowed = INTEL.allow_hashes.get(info["sha256"]) if INTEL is not None else None
+    if allowed:
+        # Confirmed clean files keep what they did in the sandbox, not what their code could do.
+        report["allowlisted"] = allowed.get("reason") or True
+        findings = [f for f in findings if f.get("kind") != "capability"]
     label, score = rules.verdict(findings)
     first = runs[0]
     report.update({
@@ -950,6 +990,17 @@ def main():
     except Exception as e:
         report["errors"].append(f"rules: {e}")
         rule_set = rules.load(f"{HARNESS}/rules.yaml")
+    global INTEL
+    INTEL = intel.Intel.load(f"{JOB}/intel.json")
+    if INTEL is not None:
+        known = {r["id"] for r in rule_set}
+        extra = [r for r in INTEL.rules if r["id"] not in known and "match" in r]
+        try:
+            rule_set = rule_set + rules.normalize(extra)
+        except Exception as e:
+            report["errors"].append(f"intel rules: {e}")
+        report["intel"] = {"version": INTEL.version, "indicators": len(INTEL.indicators), "hashes": len(INTEL.hashes),
+                           "rules": len(extra)}
     setup_guest(config)
     global CLOCK
     CLOCK = GuestClock()

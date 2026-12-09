@@ -79,6 +79,15 @@ data class RecoveredCode(val sha: String, val size: Int, val filename: String?, 
 
 data class Detection(val type: String, val name: String, val text: String)
 
+/** A campaign from the threat database that this plugin matched, with the indicators that matched. */
+data class CampaignMatch(
+    val id: String, val nameRu: String, val nameEn: String, val descriptionRu: String, val descriptionEn: String,
+    val severity: String, val lastSeen: String?, val matches: List<String>,
+) {
+    val name: String get() = if (isRussian()) nameRu else nameEn
+    val description: String get() = if (isRussian()) descriptionRu else descriptionEn
+}
+
 /** One obfuscation technique found in Python sources or in a DEX file. */
 data class ObfuscationHit(val technique: String, val family: String?, val detail: String, val file: String?)
 
@@ -210,6 +219,8 @@ data class PluginReport(
     val dependencies: List<String> = emptyList(),
     val missingDependencies: List<String> = emptyList(),
     val obfuscation: List<ObfuscationHit> = emptyList(),
+    val campaigns: List<CampaignMatch> = emptyList(),
+    val allowlisted: String? = null,
 ) {
     val displayName: String get() = meta["name"]?.takeIf { it.isNotBlank() } ?: id ?: fileName
 }
@@ -227,6 +238,7 @@ data class ScanReport(
     val raw: String,
     val networkRounds: Int = 1,
     val networkFetches: List<NetworkFetch> = emptyList(),
+    val intelVersion: Long? = null,
 ) {
     companion object {
         fun parse(raw: String): ScanReport {
@@ -242,6 +254,7 @@ data class ScanReport(
                 plugins = root.optJSONArray("plugins").objects().map(::parsePlugin),
                 raw = raw,
                 networkRounds = root.optInt("network_rounds", 1),
+                intelVersion = root.optJSONObject("intel")?.optLong("version"),
                 networkFetches = root.optJSONArray("network_fetches").objects().map {
                     NetworkFetch(it.optString("url"), it.optInt("status"), it.optInt("size"),
                         it.optStringOrNull("error"), it.optInt("round"))
@@ -292,6 +305,14 @@ data class ScanReport(
                 dependencies = o.optJSONArray("dependencies").strings(),
                 missingDependencies = o.optJSONArray("missing_dependencies").strings(),
                 obfuscation = o.optJSONArray("obfuscation").objects().map(::parseObfuscation),
+                campaigns = o.optJSONArray("campaigns").objects().map { c ->
+                    val name = c.optJSONObject("name") ?: JSONObject()
+                    val description = c.optJSONObject("description") ?: JSONObject()
+                    CampaignMatch(c.optString("id"), name.optString("ru", c.optString("id")), name.optString("en", c.optString("id")),
+                        description.optString("ru"), description.optString("en"), c.optString("severity"),
+                        c.optStringOrNull("last_seen"), c.optJSONArray("matches").strings())
+                },
+                allowlisted = if (o.has("allowlisted")) o.optString("allowlisted").ifBlank { "yes" } else null,
             )
         }
 

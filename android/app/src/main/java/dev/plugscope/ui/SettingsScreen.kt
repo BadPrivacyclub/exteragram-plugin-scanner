@@ -91,6 +91,30 @@ fun SettingsScreen(vm: MainViewModel, ui: MainViewModel.UiState, onHistoryCleare
                 }
             }
 
+            item { SectionTitle(stringResource(R.string.settings_intel)) }
+            item {
+                InfoCard {
+                    val info = ui.intel
+                    Text(
+                        if (info == null) stringResource(R.string.intel_none)
+                        else stringResource(R.string.intel_summary, info.version.toString(), info.campaigns, info.indicators, info.hashes, info.rules),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (info?.bundled == true) Text(stringResource(R.string.intel_bundled), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (ui.intelChecked > 0) Text(stringResource(R.string.intel_checked,
+                        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(ui.intelChecked))),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ui.intelMessage?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                    SwitchRow(stringResource(R.string.intel_auto), stringResource(R.string.intel_auto_hint), settings.intelAutoUpdate) {
+                        vm.updateSettings(settings.copy(intelAutoUpdate = it))
+                    }
+                    OutlinedButton(onClick = { vm.updateIntel(force = true) }, enabled = !ui.intelUpdating) {
+                        Text(stringResource(if (ui.intelUpdating) R.string.intel_updating else R.string.intel_update_now))
+                    }
+                }
+            }
+
             item { SectionTitle(stringResource(R.string.settings_vm)) }
             item {
                 InfoCard {

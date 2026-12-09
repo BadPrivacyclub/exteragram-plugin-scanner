@@ -21,6 +21,8 @@ class JobBuilder(private val nonce: String) {
     var native = true
     var timezone = "UTC"
     var networkCache: Map<String, JSONObject>? = null
+    /** Verified threat database (plugscope-intel), passed to the guest as job/intel.json. */
+    var intel: ByteArray? = null
 
     fun add(entry: Entry) = entries.add(entry)
 
@@ -54,6 +56,7 @@ class JobBuilder(private val nonce: String) {
                 .put("plugins", plugins)
             writer.file("job/config.json", config.toString().toByteArray())
             rules?.let { writer.file("job/rules.yaml", it.toByteArray()) }
+            intel?.let { writer.file("job/intel.json", it) }
             writer.trailer()
         }
     }

@@ -303,6 +303,11 @@ private fun OverviewTab(plugin: PluginReport, open: (PluginTab, String?) -> Unit
                 }
             }
         }
+        items(plugin.campaigns, key = { "camp" + it.id }) { c -> CampaignCard(c) }
+        plugin.allowlisted?.let {
+            item { Text(stringResource(R.string.intel_allowlisted, it), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
+        }
         val reasons = plugin.findings.filter { it.severity.weight >= Severity.MEDIUM.weight }.sortedByDescending { it.severity.weight }.take(3)
         if (reasons.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.main_reasons)) }
@@ -374,6 +379,48 @@ private fun OverviewTab(plugin: PluginReport, open: (PluginTab, String?) -> Unit
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
         }
         plugin.error?.let { item { InfoCard { Text(stringResource(R.string.analysis_error), style = MaterialTheme.typography.titleSmall); Mono(it, 30) } } }
+        if (plugin.verdict.ordinal >= Verdict.SUSPICIOUS.ordinal) item { SuggestIndicators(plugin) }
+    }
+}
+
+@Composable
+private fun CampaignCard(c: dev.plugscope.core.CampaignMatch) {
+    val tones = verdictTones(if (c.severity == "malicious") Verdict.DANGEROUS else Verdict.SUSPICIOUS, isDark)
+    Card(colors = CardDefaults.cardColors(containerColor = tones.container), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.campaign_label), style = MaterialTheme.typography.labelMedium, color = tones.onContainer)
+            Text(c.name, style = MaterialTheme.typography.titleLarge, color = tones.onContainer)
+            Text(c.description, style = MaterialTheme.typography.bodySmall, color = tones.onContainer)
+            c.lastSeen?.let { Text(stringResource(R.string.campaign_last_seen, it), style = MaterialTheme.typography.labelSmall, color = tones.onContainer) }
+            if (c.matches.isNotEmpty()) Mono(c.matches.joinToString("\n"), maxLines = 8, color = tones.onContainer)
+        }
+    }
+}
+
+/** Opens the database's issue form prefilled with what this scan saw; the user reviews and sends it. */
+@Composable
+private fun SuggestIndicators(plugin: PluginReport) {
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val hosts = plugin.network.map { it.host }.filter { it.isNotBlank() }.distinct()
+    val urls = plugin.network.mapNotNull { it.url }.distinct().take(15)
+    val lines = hosts.map { (if (Regex("^\\d+(\\.\\d+){3}$").matches(it)) "ip " else "domain ") + it } + urls.map { "url $it" }
+    OutlinedButtonRow(stringResource(R.string.suggest_indicators), stringResource(R.string.suggest_indicators_hint)) {
+        val q = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
+        val summary = plugin.findings.filter { it.severity.weight >= Severity.HIGH.weight }.take(6).joinToString("\n") { "- ${it.titleEn ?: it.titleRu}" }
+        uri.openUri("${dev.plugscope.core.IntelStore.REPO}/issues/new?template=ioc-report.yml" +
+            "&title=" + q("Indicators: ${plugin.displayName}") +
+            "&plugin=" + q(listOfNotNull(plugin.displayName, plugin.meta["version"]).joinToString(" ")) +
+            "&sha256=" + q(plugin.sha256.orEmpty()) +
+            "&indicators=" + q(lines.joinToString("\n")) +
+            "&behaviour=" + q("PlugScope: ${plugin.verdict.name.lowercase()} (${plugin.score})\n$summary"))
+    }
+}
+
+@Composable
+private fun OutlinedButtonRow(title: String, hint: String, onClick: () -> Unit) {
+    InfoCard {
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        androidx.compose.material3.OutlinedButton(onClick = onClick) { Text(title) }
     }
 }
 

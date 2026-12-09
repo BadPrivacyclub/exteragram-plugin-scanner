@@ -68,6 +68,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val pairingMessage: UiText? = null,
         val imported: List<PluginCandidate> = emptyList(),
         val language: String = "system",
+        val intel: dev.plugscope.core.IntelInfo? = null,
+        val intelKnown: Map<String, dev.plugscope.core.KnownSample> = emptyMap(),
+        val intelUpdating: Boolean = false,
+        val intelMessage: UiText? = null,
+        val intelChecked: Long = 0,
     )
 
     val connector = ShizukuConnector(app.packageName)
@@ -78,6 +83,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         localRoot = importDir.absolutePath
     }
     private val scanner = Scanner(app, repository)
+    val intelStore = dev.plugscope.core.IntelStore(app)
 
     private val _ui = MutableStateFlow(UiState(settings = store.settings, adbPaired = bridge.isPaired, language = currentLanguage()))
     val ui: StateFlow<UiState> = _ui
@@ -105,6 +111,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val bundledGuestVersion get() = scanner.bundledGuestVersion
 
     init {
+        refreshIntelState()
+        if (store.settings.intelAutoUpdate) updateIntel(force = false)
         loadImported()
         rebuildList()
         connector.start()
@@ -259,6 +267,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(selected = if (all) it.plugins.map { p -> p.path }.toSet() else emptySet())
     }
 
+    private fun refreshIntelState() {
+        viewModelScope.launch {
+            val (info, known) = withContext(Dispatchers.IO) { intelStore.info() to intelStore.knownSamples() }
+            _ui.update { it.copy(intel = info, intelKnown = known, intelChecked = intelStore.lastCheck) }
+        }
+    }
+
+    /** Checks GitHub for a newer signed threat database; automatic checks run at most every 12 hours. */
+    fun updateIntel(force: Boolean) {
+        if (_ui.value.intelUpdating) return
+        _ui.update { it.copy(intelUpdating = true) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { intelStore.update(force) }
+            val message = when (result) {
+                is dev.plugscope.core.IntelStore.UpdateResult.Updated -> UiText(R.string.intel_updated, result.version.toString())
+                dev.plugscope.core.IntelStore.UpdateResult.UpToDate -> if (force) UiText(R.string.intel_up_to_date) else null
+                dev.plugscope.core.IntelStore.UpdateResult.Skipped -> null
+                is dev.plugscope.core.IntelStore.UpdateResult.Failed -> if (force) UiText(R.string.intel_failed, result.reason) else null
+            }
+            _ui.update { it.copy(intelUpdating = false, intelMessage = message ?: it.intelMessage) }
+            refreshIntelState()
+        }
+    }
+
     fun updateSettings(settings: Settings) {
         store.settings = settings
         _ui.update { it.copy(settings = settings) }
@@ -291,7 +323,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scanJob = viewModelScope.launch {
             try {
                 val rules = if (state.settings.customRules && store.hasCustomRules()) store.rules() else null
-                val result = scanner.scan(service, targets, state.settings, rules, library = state.plugins) { progress ->
+                val intelBytes = withContext(Dispatchers.IO) { intelStore.current()?.first }
+                val result = scanner.scan(service, targets, state.settings, rules, library = state.plugins, intel = intelBytes) { progress ->
                     _scan.update { current ->
                         when (progress) {
                             is Scanner.Progress.Status -> current.copy(status = UiText(progress.text, progress.arg))

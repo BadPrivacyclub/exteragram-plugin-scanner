@@ -22,7 +22,12 @@ MAX_EVIDENCE = 6
 def load(path):
     with open(path, "r", encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
-    rules = [r for r in data.get("rules", []) if r.get("enabled", True)]
+    return normalize(data.get("rules", []))
+
+
+def normalize(rules):
+    """Validates rule dicts (from a file or the threat database) and fills defaults."""
+    rules = [r for r in rules if r.get("enabled", True)]
     ids = set()
     for rule in rules:
         if "id" not in rule or "match" not in rule:

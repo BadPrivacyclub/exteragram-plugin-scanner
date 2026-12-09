@@ -66,6 +66,7 @@ class Scanner(private val context: Context, private val repository: Repository) 
         settings: Settings,
         rules: String?,
         library: List<PluginCandidate> = emptyList(),
+        intel: ByteArray? = null,
         onProgress: (Progress) -> Unit,
     ): ScanReport = withContext(Dispatchers.IO) {
         ensureGuest(service, onProgress)
@@ -77,7 +78,7 @@ class Scanner(private val context: Context, private val repository: Repository) 
         var report: ScanReport? = null
         for (round in 1..rounds) {
             if (round > 1) onProgress(Progress.Status(R.string.progress_network_round, "$round / $rounds"))
-            val raw = runRound(service, payloads, settings, rules, cache.takeIf { settings.networkReplay }, onProgress)
+            val raw = runRound(service, payloads, settings, rules, cache.takeIf { settings.networkReplay }, intel, onProgress)
             val requests = raw.optJSONArray("plugins").objects()
                 .flatMap { it.optJSONArray("fetch_requests").objects() }
                 .filter { it.optString("key") !in cache }
@@ -145,6 +146,7 @@ class Scanner(private val context: Context, private val repository: Repository) 
         settings: Settings,
         rules: String?,
         cache: Map<String, JSONObject>?,
+        intel: ByteArray?,
         onProgress: (Progress) -> Unit,
     ): JSONObject = withContext(Dispatchers.IO) {
         onProgress(Progress.Status(R.string.progress_build_job))
@@ -156,6 +158,7 @@ class Scanner(private val context: Context, private val repository: Repository) 
             native = settings.nativeRun
             timezone = TimeZone.getDefault().id
             networkCache = cache
+            this.intel = intel
             rules(rules)
             payloads.forEach(::add)
         }.toByteArray()
@@ -271,4 +274,5 @@ data class Settings(
     val nativeRun: Boolean = true,
     val colorStyle: String = "dynamic",
     val darkMode: String = "system",
+    val intelAutoUpdate: Boolean = true,
 )

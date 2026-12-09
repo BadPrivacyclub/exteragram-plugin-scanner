@@ -41,6 +41,10 @@ Virtualization Framework permissions.
   R8 minification kept apart.
 - **Plugin dependencies**: library plugins a plugin imports (ZwyLib and others) are sent with it and loaded first in the
   sandbox; missing ones are reported.
+- **Threat database**: [plugscope-intel](https://github.com/BadPrivacyclub/plugscope-intel) holds campaigns, C2 and
+  dead-drop indicators, hashes of known samples, an allowlist and extra rules. The app downloads signed updates
+  (Ed25519, versions only go up), marks known samples before the VM starts and names the campaign in the report;
+  the "Suggest indicators" button prepares an issue for the database.
 - **Packers and protectors**: Detect It Easy plus the [APKiD](https://github.com/rednaga/APKiD) rules on a yara build with
   the dex module.
 - **Artifact tree**: every binary and code stage records where it came from (embedded, archive member, downloaded,

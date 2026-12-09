@@ -124,7 +124,7 @@ fun ScanScreen(
                 if (items.isEmpty()) continue
                 item(key = "h$title") { SectionTitle("${stringResource(title)} · ${items.size}") }
                 items(items, key = { it.path }) { plugin ->
-                    PluginRow(plugin, plugin.path in ui.selected, ui.verdicts[plugin.sha256], onToggle = { vm.toggle(plugin.path) },
+                    PluginRow(plugin, plugin.path in ui.selected, ui.verdicts[plugin.sha256], ui.intelKnown[plugin.sha256], onToggle = { vm.toggle(plugin.path) },
                         onRemove = if (plugin.imported) ({ vm.removeImported(plugin.path) }) else null)
                 }
             }
@@ -291,7 +291,8 @@ private fun ErrorCard(scan: MainViewModel.ScanState, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun PluginRow(plugin: PluginCandidate, selected: Boolean, last: PluginReport?, onToggle: () -> Unit, onRemove: (() -> Unit)?) {
+private fun PluginRow(plugin: PluginCandidate, selected: Boolean, last: PluginReport?, known: dev.plugscope.core.KnownSample?,
+                      onToggle: () -> Unit, onRemove: (() -> Unit)?) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle),
         colors = CardDefaults.cardColors(
@@ -320,6 +321,11 @@ private fun PluginRow(plugin: PluginCandidate, selected: Boolean, last: PluginRe
                         else -> ToneChip(stringResource(R.string.badge_disabled), severityTones(dev.plugscope.core.Severity.INFO, isDark))
                     }
                     if (last != null) VerdictPill(last.verdict, last.score)
+                }
+                if (known != null) {
+                    val tones = verdictTones(if (known.verdict == "dangerous") dev.plugscope.core.Verdict.DANGEROUS else dev.plugscope.core.Verdict.SUSPICIOUS, isDark)
+                    ToneChip(stringResource(if (known.verdict == "dangerous") R.string.intel_known_malware else R.string.intel_known_suspicious,
+                        known.campaignName ?: known.campaign ?: "?"), tones)
                 }
             }
             if (onRemove != null) {

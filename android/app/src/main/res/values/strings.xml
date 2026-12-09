@@ -335,4 +335,23 @@
     <string name="obf_reflection">API calls hidden behind reflection</string>
     <string name="obf_minified">Minified (R8/ProGuard)</string>
     <string name="obf_native_bridge">Methods implemented in native code</string>
+    <string name="settings_intel">Threat database</string>
+    <string name="intel_none">No database yet. It is downloaded from GitHub.</string>
+    <string name="intel_summary">Version %1$s: campaigns %2$d, indicators %3$d, hashes %4$d, rules %5$d</string>
+    <string name="intel_bundled">Copy bundled with the app</string>
+    <string name="intel_checked">Last check: %s</string>
+    <string name="intel_auto">Update automatically</string>
+    <string name="intel_auto_hint">Checks GitHub at most every 12 hours. Only signed versions newer than the current one are accepted.</string>
+    <string name="intel_update_now">Update now</string>
+    <string name="intel_updating">Checking...</string>
+    <string name="intel_updated">Updated to version %s</string>
+    <string name="intel_up_to_date">The database is up to date</string>
+    <string name="intel_failed">Update failed: %s</string>
+    <string name="intel_known_malware">Known malware: %s</string>
+    <string name="intel_known_suspicious">Listed as suspicious: %s</string>
+    <string name="intel_allowlisted">Confirmed clean in the threat database (%s): only observed behaviour counts.</string>
+    <string name="campaign_label">Known campaign</string>
+    <string name="campaign_last_seen">Last seen: %s</string>
+    <string name="suggest_indicators">Suggest indicators</string>
+    <string name="suggest_indicators_hint">Opens a prefilled issue in the threat database repository. Review it before sending; nothing is sent automatically.</string>
 </resources>

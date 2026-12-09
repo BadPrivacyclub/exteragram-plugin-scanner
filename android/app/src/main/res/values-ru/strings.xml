@@ -333,4 +333,23 @@
     <string name="obf_reflection">Вызовы API скрыты за рефлексией</string>
     <string name="obf_minified">Минифицирован (R8/ProGuard)</string>
     <string name="obf_native_bridge">Методы реализованы в нативном коде</string>
+    <string name="settings_intel">База угроз</string>
+    <string name="intel_none">Базы пока нет. Она скачивается с GitHub.</string>
+    <string name="intel_summary">Версия %1$s: кампаний %2$d, индикаторов %3$d, хешей %4$d, правил %5$d</string>
+    <string name="intel_bundled">Копия, встроенная в приложение</string>
+    <string name="intel_checked">Последняя проверка: %s</string>
+    <string name="intel_auto">Обновлять автоматически</string>
+    <string name="intel_auto_hint">Проверяет GitHub не чаще раза в 12 часов. Принимаются только подписанные версии новее текущей.</string>
+    <string name="intel_update_now">Обновить сейчас</string>
+    <string name="intel_updating">Проверка...</string>
+    <string name="intel_updated">Обновлено до версии %s</string>
+    <string name="intel_up_to_date">База актуальна</string>
+    <string name="intel_failed">Не удалось обновить: %s</string>
+    <string name="intel_known_malware">Известная малварь: %s</string>
+    <string name="intel_known_suspicious">В базе как подозрительный: %s</string>
+    <string name="intel_allowlisted">Подтвержден как чистый в базе угроз (%s): учитывается только наблюдаемое поведение.</string>
+    <string name="campaign_label">Известная кампания</string>
+    <string name="campaign_last_seen">Последняя активность: %s</string>
+    <string name="suggest_indicators">Предложить индикаторы</string>
+    <string name="suggest_indicators_hint">Открывает заполненную заявку в репозитории базы угроз. Проверьте ее перед отправкой; автоматически ничего не уходит.</string>
 </resources>
