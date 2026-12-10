@@ -29,6 +29,9 @@ APKID_RULES = "/opt/apkid/rules"
 _yara_state = {}
 URL_RE = re.compile(rb"(?:https?|wss?)://[\x21-\x7e]{4,200}")
 IP_RE = re.compile(rb"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{2,5})?(?![\d.])")
+# Account-destroying TL requests: a binary that names them next to sendRequest builds them itself.
+DESTRUCTIVE_TL_RE = re.compile(rb"TL_(account_deleteAccount|auth_resetAuthorizations|auth_logOut|channels_deleteChannel|"
+                               rb"messages_deleteHistory|messages_deleteMessages|account_resetAuthorization)\b")
 MAX_ARTIFACT = 48 * 1024 * 1024
 INTERESTING_IMPORTS = {
     "ptrace": "anti_debug", "prctl": "anti_debug", "inotify_add_watch": "anti_debug",
@@ -344,6 +347,10 @@ def analyse_artifacts(candidates, workdir, use_die=True, used_classes=(), demote
             for e in dex_events:
                 e["artifact"] = label
             events.extend(dex_events)
+        if kind in ("elf", "dex") and b"sendRequest" in data:
+            requests = sorted({m.decode() for m in DESTRUCTIVE_TL_RE.findall(data)})
+            if requests:
+                report["destructive_tl"] = requests
         path = os.path.join(workdir, f"artifact_{digest[:16]}")
         with open(path, "wb") as f:
             f.write(data)
@@ -382,6 +389,9 @@ def artifact_events(report):
     for d in report.get("die") or []:
         out.append({"kind": "bin.die", "target": d.get("string") or f"{d.get('type')}: {d.get('name')}",
                     "type": d.get("type"), "name": d.get("name"), "artifact": label, "artifact_kind": kind})
+    if report.get("destructive_tl"):
+        out.append({"kind": "bin.destructive_tl", "target": ", ".join(report["destructive_tl"]), "artifact": label,
+                    "artifact_kind": kind})
     elf = report.get("elf")
     if elf:
         for symbol in elf["imports_interesting"]:

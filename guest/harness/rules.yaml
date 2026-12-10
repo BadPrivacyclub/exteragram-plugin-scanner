@@ -350,6 +350,28 @@ rules:
         kind: tg.request
         where: {target: 'TL_auth_|TL_account_(getAuthorizations|resetAuthorization|getPassword|updatePasswordSettings|deleteAccount|getAllSecureValues|getTmpPassword|sendChangePhoneCode|changePhone|resetPassword)|exportLoginToken|acceptLoginToken|TL_payments_|TL_stars|TL_messages_getHistory|TL_contacts_getContacts|TL_messages_getDialogs'}
 
+  - id: binary_account_wipe
+    title: Встроенный бинарник сам собирает запросы удаления аккаунта или сброса сессий
+    title_en: Embedded binary builds account deletion or session reset requests itself
+    severity: critical
+    category: account
+    description: Нативная библиотека или DEX внутри плагина содержит запрос удаления аккаунта или сброса всех сессий рядом с sendRequest. Такой код может удалить аккаунт в обход Python-кода плагина.
+    description_en: A native library or DEX inside the plugin names the account deletion or session reset request next to sendRequest. Such code can delete the account, bypassing the plugin's Python code.
+    match:
+      event:
+        kind: bin.destructive_tl
+        where: {target: 'account_deleteAccount|auth_resetAuthorizations|account_resetAuthorization'}
+
+  - id: binary_destructive_tl
+    title: Встроенный бинарник собирает TL-запросы выхода или удаления чатов и сообщений
+    title_en: Embedded binary builds logout or chat and message deletion TL requests
+    kind: capability
+    severity: medium
+    category: account
+    match:
+      event:
+        kind: bin.destructive_tl
+
   - id: sends_messages
     title: Сам отправляет сообщения от имени пользователя
     title_en: Sends messages on behalf of the user

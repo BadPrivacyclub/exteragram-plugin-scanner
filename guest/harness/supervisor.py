@@ -26,6 +26,7 @@ import threading
 import time
 import traceback
 import zipfile
+import zlib
 
 HARNESS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HARNESS)
@@ -692,6 +693,16 @@ def fetch_requests(records, sink):
     return out[:40]
 
 
+def unwrap_compressed(data):
+    """Inflates a zlib or gzip blob, capped at the artifact size limit; None when it is not one."""
+    try:
+        d = zlib.decompressobj(zlib.MAX_WBITS | 32)
+        out = d.decompress(data, binscan.MAX_ARTIFACT)
+        return out if d.eof else None
+    except zlib.error:
+        return None
+
+
 def collect_artifacts(info, events, facts, honey_dirs_snapshot):
     """Gathers DEX/ELF/archive bytes from the plugin package, its embedded blobs and its runtime activity."""
     candidates = []
@@ -710,6 +721,9 @@ def collect_artifacts(info, events, facts, honey_dirs_snapshot):
                 if not name.endswith((".py", ".pyc", ".yml", ".yaml", ".json", ".txt", ".md")):
                     add_file(os.path.join(root, name), os.path.relpath(os.path.join(root, name), info["path"]), "package")
     for kind, line, _size, data in facts.blobs():
+        if kind in ("zlib", "gzip"):
+            data = unwrap_compressed(data)
+            kind = "binary" if data and binscan.kind_of(data) else None
         if kind in ("dex", "elf", "zip", "binary"):
             candidates.append((f"embedded:line {line}", "embedded", data))
     for event in events:
@@ -826,6 +840,9 @@ def collect_dex(events, facts):
                 except OSError:
                     pass
     for kind, line, _size, data in facts.blobs():
+        if kind in ("zlib", "gzip"):
+            data = unwrap_compressed(data) or b""
+            kind = "dex" if dexparse.is_dex(data) else None
         if kind == "dex":
             candidates.append((f"embedded:line {line}", data))
     for label, data in candidates:
