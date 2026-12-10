@@ -120,6 +120,13 @@ The app uses the Roboto Flex and JetBrains Mono fonts (SIL Open Font License 1.1
 
 ## Changelog
 
+### 1.0.3
+- Compressed blobs (base64 + zlib or gzip) embedded in the plugin source are inflated and scanned as ELF/DEX
+  artifacts, so a hidden native library is analysed and matched by its hash instead of being skipped.
+- New rule: an embedded binary that builds account deletion or session reset TL requests next to `sendRequest` is
+  critical; logout and chat or message deletion requests are reported as a capability.
+- Threat database: Culprit Detector targeted wiper and samples shared by Malware Blocker.
+
 ### 1.0.2
 - Threat database from [plugscope-intel](https://github.com/BadPrivacyclub/plugscope-intel): signed with Ed25519 and
   accepted only with a newer version; checked every 12 hours or on request; a copy is bundled in the APK.
@@ -162,3 +169,8 @@ Campaigns found with this tool in plugins shared through unverified channels:
   memory; the core DEX (455 classes) is an encrypted overlay inside `libtdcompat.so`, opened by its JNI method
   `nativeOpenCore` after debugger checks. The native runner recovers the core in the VM without the server. The core
   hooks Telegram to fake Star Gift messages and rewrites gift replies; the user ID is sent to the licensing server.
+- Culprit Detector (`culprit-wiper`): a working diagnostics plugin that writes an embedded `libculprit.so` and loads
+  it. On load the library waits 30 to 600 seconds, checks that it runs inside the messenger and compares every
+  logged-in account with hardcoded lists of 59 user IDs and 68 usernames. For a match it deletes owned channels,
+  clears every dialog, ends sessions and sends `account.deleteAccount` with the reason
+  "Automatic (Culprit Detector +SQ).". The lists are not published.
